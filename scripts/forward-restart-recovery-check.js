@@ -15,6 +15,7 @@ function checkForwardIncidentNotifications() {
   const dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "terma-forward-notifications-"));
   const source = read("dist/notifications.js");
   let now = Date.parse("2026-11-28T00:00:00Z");
+  let failingFile = "";
   const load = () => {
     const module = {exports:{}};
     const context = vm.createContext({
@@ -23,6 +24,10 @@ function checkForwardIncidentNotifications() {
       module,
       exports:module.exports,
       require(id) {
+        if (id === "node:fs") return {...fs, writeFileSync(file, ...args) {
+          if (path.basename(file) === failingFile) throw new Error("Fixture disk write failed");
+          return fs.writeFileSync(file, ...args);
+        }};
         if (id === "./config") return {DATA_DIR:dataDirectory};
         if (id === "./logs") return {appendSystemLog() {}};
         return require(id);
@@ -61,6 +66,20 @@ function checkForwardIncidentNotifications() {
     assert.equal(notifications.notifyEvent(general), null, "ordinary events retain their cooldown");
     now += 5 * 60 * 1000;
     assert.ok(notifications.notifyEvent(general));
+    const failedEventKey = "forward:99:down";
+    failingFile = "notifications.json";
+    assert.throws(() => notifications.notifyIssue(failedEventKey, event), /Fixture disk write failed/);
+    failingFile = "";
+    assert.ok(notifications.notifyIssue(failedEventKey, event), "a failed event write must not consume the cooldown or incident");
+    notifications = load();
+    assert.equal(notifications.notifyIssue(failedEventKey, event), null, "only the successfully written incident survives restart");
+    const failedStateKey = "forward:100:down";
+    failingFile = "notification-state.json";
+    assert.throws(() => notifications.notifyIssue(failedStateKey, event), /Fixture disk write failed/);
+    failingFile = "";
+    assert.ok(notifications.notifyIssue(failedStateKey, event), "failed incident persistence must allow an immediate retry");
+    notifications = load();
+    assert.equal(notifications.notifyIssue(failedStateKey, event), null);
   } finally {
     fs.rmSync(dataDirectory, {recursive:true, force:true});
   }

@@ -474,6 +474,16 @@ check("Windows source and packaged windows keep distinct branded identities and 
     assert.equal(state.appUserModelIds.length, 0);
     assert.equal(state.windows[0].appDetails, undefined);
   }
+  const portableRoot = path.join(sourceRoot, "portable folder");
+  const portableExecutable = path.join(portableRoot, "Terma Portable.exe");
+  for (const file of [portableExecutable, "relative.exe", `${portableExecutable}\" --invalid`, ""]) {
+    const {api, state} = createHarness({env:{PORTABLE_EXECUTABLE_DIR:portableRoot, PORTABLE_EXECUTABLE_FILE:file}});
+    api.createWindow();
+    const details = state.windows[0].appDetails;
+    const valid = file === portableExecutable;
+    assert.equal(details.relaunchCommand, `"${valid ? portableExecutable : state.execPath}"`);
+    assert.equal(details.appIconPath, valid ? portableExecutable : path.join(root, "desktop", "assets", "icon.ico"));
+  }
 });
 
 check("Local terminal IPC accepts only the trusted desktop main frame", () => {

@@ -202,6 +202,11 @@ async function runTerminalToolbarUiScenario(browser, options = {}) {
     })()`);
     await check(`${prefix} panel toggle follows mobile visibility`, `document.querySelector('#toolbarFixture .mobile-terminal-panel-toggle').checkVisibility()===(innerWidth<=760)`);
     if(width<=760){
+      await check(`${prefix} mobile panel toggle preserves terminal keyboard focus`, `(()=>{
+        const event=new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'touch'});
+        document.querySelector('#toolbarFixture .mobile-terminal-panel-toggle').dispatchEvent(event);
+        return event.defaultPrevented;
+      })()`);
       await execute(`if(window.termaEfficiency.panel.visible())window.termaEfficiency.panel.toggle();`);
       await click('#toolbarFixture .mobile-terminal-panel-toggle');
       await check(`${prefix} mobile panel toolbar opens the shared panel`, `window.termaEfficiency.panel.visible()&&document.querySelector('#toolbarFixture .mobile-terminal-panel-toggle').getAttribute('aria-pressed')==='true'`);

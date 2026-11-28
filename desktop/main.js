@@ -176,11 +176,13 @@ function configureWindowsAppIdentity() {
 
 function configureWindowsWindowIdentity(window) {
   if (process.platform !== "win32") return;
+  const portableFile = isWindowsPortable() ? String(process.env.PORTABLE_EXECUTABLE_FILE || "").trim() : "";
+  const portableExecutable = path.isAbsolute(portableFile) && !/["\r\n]/.test(portableFile) ? portableFile : "";
   // Windows paths cannot contain quotes; quote both paths for source checkouts with spaces.
-  const executable = `"${process.execPath}"`;
+  const executable = `"${portableExecutable || process.execPath}"`;
   window.setAppDetails({
     appId: WINDOWS_APP_USER_MODEL_ID,
-    appIconPath: iconPath("icon.ico"),
+    appIconPath: portableExecutable || iconPath("icon.ico"),
     appIconIndex: 0,
     relaunchCommand: app.isPackaged ? executable : `${executable} "${path.resolve(__dirname, "..")}"`,
     relaunchDisplayName: PRODUCT_NAME
