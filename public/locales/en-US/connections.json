@@ -225,6 +225,7 @@
     "status_filter": "Status filter",
     "server_filter": "Server filter",
     "results": "{{count}} results",
+    "stop_selected": "Stop selected forwards ({{count}})",
     "running_access_hint": "Access addresses are shown only for running forwards",
     "address_after_start": "The access address appears after startup succeeds",
     "no_running_address": "No access address is currently available",

@@ -33,7 +33,6 @@ export function createRemoteListService(port:RemoteListPort,ask:Ask,storage:Pick
    return result;
   });
  }
- function favorite(id:number,value:boolean){idFor(id);if(!port.profile(id))return Promise.resolve();return run('profile:'+id,async()=>{await port.api(`/api/remote-profiles/${id}/flags`,{method:'POST',body:JSON.stringify({favorite:Boolean(value)})});await port.reload();});}
  function duplicate(id:number){idFor(id);if(!port.profile(id))return Promise.resolve();const current=port.scope();return run('profile:'+id,async()=>{const result=await port.api(`/api/remote-profiles/${id}/duplicate`,{method:'POST'}) as {name:string};await port.reload();if(current())port.reveal(id);port.notify(t('remote:notifications.duplicated',{name:result.name}),'success');return result;});}
  function remove(id:number){idFor(id);const profile=port.profile(id);if(!profile)return Promise.resolve(false);const before=fingerprint(profile);
   return run('profile:'+id,async()=>{const answer=await ask({title:()=>t('remote:dialogs.delete_title'),message:()=>t('remote:dialogs.delete_message',{name:profile.name}),choices:[{value:'yes',label:()=>t('common:actions.delete'),danger:true},{value:'',label:()=>t('common:actions.cancel')}]});
@@ -42,5 +41,5 @@ export function createRemoteListService(port:RemoteListPort,ask:Ask,storage:Pick
   });
  }
  function toggleGroup(name:string){if(!port.groups().some(group=>group.name===name))return;port.setGroup(name,!port.groups().find(group=>group.name===name)!.open);port.saveGroups();port.paint();}
- return {generate,favorite,duplicate,remove,toggleGroup,getSearch:()=>search,setSearch,visible,busy:(id:number)=>pending.has('profile:'+id)};
+ return {generate,duplicate,remove,toggleGroup,getSearch:()=>search,setSearch,visible,busy:(id:number)=>pending.has('profile:'+id)};
 }

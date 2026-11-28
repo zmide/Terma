@@ -13,7 +13,6 @@ export type ConnectionListService = {
   toggleGroup(group: string): boolean;
   saveGroupOrder(names: string[]): Promise<void>;
   moveGroup(group: string, delta: number): Promise<void>;
-  toggleFavorite(id: number, favorite: number): Promise<void>;
   noteUsage(id: number, action?: string): void;
 };
 
@@ -147,17 +146,6 @@ export function createConnectionListService(port: ConnectionViewPort): Connectio
     await saveGroupOrder(names);
   }
 
-  async function toggleFavorite(id: number, favorite: number) {
-    await port.api(`/api/connections/${id}/flags`, {
-      method: 'POST',
-      body: JSON.stringify({
-        favorite: Number(favorite),
-        notifications_muted: Number(port.currentConnection(id)?.notifications_muted || 0)
-      })
-    });
-    await port.loadAll();
-  }
-
   function noteUsage(id: number, action = 'open') {
     const connection = port.currentConnection(Number(id));
     if (connection) connection.last_used_at = Date.now();
@@ -179,7 +167,6 @@ export function createConnectionListService(port: ConnectionViewPort): Connectio
     toggleGroup,
     saveGroupOrder,
     moveGroup,
-    toggleFavorite,
     noteUsage
   };
 }

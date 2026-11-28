@@ -39,7 +39,7 @@ export function renderQuickConnectionRows(scope: QuickViewPort, query: any = "")
             })
         }, [h("strong", {
                 "title": connection.name
-            }, [quickIcon(connection.favorite ? "star" : "server"), h("span", {}, [connection.name])]), h("code", {
+            }, [quickIcon("server"), h("span", {}, [connection.name])]), h("code", {
                 "title": connection.ssh_host
             }, [connection.ssh_host]), h("span", {
                 "class": "quick-connection-port"

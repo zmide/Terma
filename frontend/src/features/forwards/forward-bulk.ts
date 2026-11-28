@@ -4,7 +4,7 @@ export interface BulkConnection {id:number;ssh_host?:string;ssh_port?:number;ssh
 interface Port {api:Api;connections():BulkConnection[]}
 export interface BulkTarget {connection:number;id:number;signature:string}
 const signature=(c:BulkConnection,f:RunningForward)=>JSON.stringify([c.id,c.ssh_host,c.ssh_port,c.ssh_user,f.id,f.mode,f.bind_host,f.bind_port,f.target_host,f.target_port,f.group_name||'']);
-export const needsStop=(f:RunningForward)=>f.status!=='stopped'||!!f.pid||!!f.restore;
+export const needsStop=(f:RunningForward)=>['running','reconnecting','failed'].includes(f.status||'')||!!Number(f.pid)||!!Number(f.restore);
 export function captureBulk(port:Port,ids:number[]):BulkTarget[]{
   const wanted=new Set(ids);if(wanted.size!==ids.length||ids.some(id=>!Number.isSafeInteger(id)||id<=0))return [];
   const result=port.connections().flatMap(c=>c.forwards.filter(f=>wanted.has(f.id)).map(f=>({connection:c.id,id:f.id,signature:signature(c,f)})));

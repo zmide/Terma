@@ -225,6 +225,7 @@
     "status_filter": "状态筛选",
     "server_filter": "服务器筛选",
     "results": "{{count}} 条结果",
+    "stop_selected": "停止选中转发 ({{count}})",
     "running_access_hint": "只有运行中的转发显示访问地址",
     "address_after_start": "启动成功后显示访问地址",
     "no_running_address": "当前没有可访问地址",

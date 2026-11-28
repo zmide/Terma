@@ -31,7 +31,6 @@ tags?: unknown;
 ssh_host?: string;
 ssh_user?: string;
 ssh_port?: number | string;
-favorite?: unknown;
 forwards?: QuickConnectionSearchForward[];
 };
 export interface QuickViewHost {

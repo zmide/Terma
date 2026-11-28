@@ -8,7 +8,8 @@ const { spawn, spawnSync } = require("node:child_process");
 const { createSshCommandLimits } = require("./infrastructure/ssh-command-limits");
 const { SSH_BIN, SSH_DIR, USER_SSH_DIR, LOG_DIR, DATA_DIR } = require("./config");
 const { all, getConnection, getForward, run, now, pidRunning } = require("./db");
-const { notifyIssue, notifyRecovery } = require("./notifications");
+const { notifyIssue, notifyRecovery, clearIssue } = require("./notifications");
+const { appendSystemLog } = require("./logs");
 const {
   connectSsh,
   ensureConnectionHostTrusted,
@@ -1064,7 +1065,10 @@ async function stopForwardRuntime(id, options: any = {}) {
   const restore = options.preserveRestoreState ? Number(forward.restore || 0) : 0;
   run("UPDATE connection_forwards SET pid=NULL, status='stopped', restore=?, reconnect_count=0, started_at=NULL, updated_at=? WHERE id=?", [restore, now(), Number(id)]);
   if (pid) run("UPDATE connection_forwards SET pid=NULL, status='stopped', restore=0, reconnect_count=0, started_at=NULL, updated_at=? WHERE pid=? AND id<>?", [now(), pid, Number(id)]);
-  if (!options.preserveRestoreState && !connectionRunning(forward.connection_id)) setRestoreConnection(forward.connection_id, false);
+  if (!options.preserveRestoreState) {
+    clearIssue(`forward:${Number(id)}:down`);
+    setRestoreConnection(forward.connection_id, connectionForwards(forward.connection_id).some(item => Number(item.restore) === 1));
+  }
 }
 
 async function stopForward(id, options: any = {}) {
@@ -1114,7 +1118,7 @@ async function stopConnectionForwards(connectionId, options: any = {}) {
 }
 
 async function stopAllForwards(options: any = {}) {
-  const rows = all("SELECT DISTINCT connection_id FROM connection_forwards WHERE pid IS NOT NULL OR status = 'running'");
+  const rows = all("SELECT DISTINCT connection_id FROM connection_forwards WHERE pid IS NOT NULL OR restore=1 OR status IN ('running', 'reconnecting', 'failed')");
   const connectionIds = new Set(rows.map((row) => Number(row.connection_id)));
   for (const id of ssh2Forwards.keys()) {
     try { connectionIds.add(Number(getForward(id).connection_id)); } catch {}
@@ -1140,30 +1144,19 @@ async function autostartConnections() {
 }
 
 async function restorePreviousForwards() {
-  const ids = readRestoreState();
   const result = { ok: 0, failed: 0, errors: [] };
   const forwardRows = all("SELECT id FROM connection_forwards WHERE restore=1 ORDER BY connection_id, id");
-  if (forwardRows.length) {
-    for (const row of forwardRows) {
-      try {
-        await startForwardInternal(row.id, { cleanupSshPortOwner: true });
-        result.ok++;
-      } catch (error) {
-        result.failed++;
-        result.errors.push({ id: row.id, error: error.message });
-      }
-    }
-    return result;
-  }
-  for (const id of ids) {
+  for (const row of forwardRows) {
     try {
-      await startConnectionForwards(id, { recordState: true, cleanupSshPortOwner: true });
+      await enqueueForwardOperation(row.id, async () => {
+        const forward = getForward(row.id);
+        if (!forward.restore || ssh2Forwards.has(Number(row.id)) || (forward.pid && pidRunning(forward.pid))) return;
+        await performStartForwardInternal(row.id, { cleanupSshPortOwner: true });
+      });
       result.ok++;
     } catch (error) {
       result.failed++;
-      result.errors.push({ id, error: error.message });
-      fs.mkdirSync(LOG_DIR, { recursive: true });
-      fs.appendFileSync(path.join(LOG_DIR, `connection-${id}.log`), `restore failed: ${error.message}\n`);
+      result.errors.push({ id: row.id, error: error.message });
     }
   }
   return result;
@@ -1276,39 +1269,32 @@ function startForwardHealthMonitor() {
     healthMonitorBusy = true;
     healthMonitorTask = (async () => {
       try {
-        const forwardRows = all("SELECT id, pid, restore FROM connection_forwards WHERE restore=1 OR status='running'");
+        const forwardRows = all("SELECT id FROM connection_forwards WHERE restore=1");
         for (const row of forwardRows) {
-          try {
-            const running = ssh2Forwards.has(Number(row.id)) || (row.pid && pidRunning(row.pid));
-            if (row.restore && !running) {
-              run("UPDATE connection_forwards SET status='reconnecting', reconnect_count=reconnect_count+1, updated_at=? WHERE id=?", [now(), row.id]);
-              await startForwardInternal(row.id, { cleanupSshPortOwner: true });
-            }
-          } catch (error) {
-            run("UPDATE connection_forwards SET status='failed', pid=NULL, last_error=?, updated_at=? WHERE id=?", [error.message, now(), row.id]);
-            fs.mkdirSync(LOG_DIR, { recursive: true });
-            fs.appendFileSync(path.join(LOG_DIR, `forward-${row.id}.log`), `auto reconnect failed: ${error.message}\n`);
+          await enqueueForwardOperation(row.id, async () => {
+            // A user may have stopped this rule after the monitor captured its IDs.
+            const forward = getForward(row.id);
+            if (!forward.restore || ssh2Forwards.has(Number(row.id)) || (forward.pid && pidRunning(forward.pid))) return;
             try {
-              const forward = getForward(row.id);
-              const connection = getConnection(forward.connection_id);
-              notifyIssue(`forward:${Number(row.id)}:down`, {
-                type: "forward",
-                level: "error",
-                title: "转发自动重连失败",
-                message: `${forwardNotifyLabel(connection, forward)}\n${error.message}`,
-                action: { view: "forwards", connection_id: connection.id, forward_id: Number(row.id) }
-              });
-            } catch {}
-          }
-        }
-        const ids = readRestoreState();
-        for (const id of ids) {
-          try {
-            if (!connectionRunning(id)) await startConnectionForwards(id, { recordState: true });
-          } catch (error) {
-            fs.mkdirSync(LOG_DIR, { recursive: true });
-            fs.appendFileSync(path.join(LOG_DIR, `connection-${id}.log`), `auto reconnect failed: ${error.message}\n`);
-          }
+              run("UPDATE connection_forwards SET status='reconnecting', reconnect_count=reconnect_count+1, updated_at=? WHERE id=?", [now(), row.id]);
+              await performStartForwardInternal(row.id, { cleanupSshPortOwner: true });
+            } catch (error) {
+              run("UPDATE connection_forwards SET status='failed', pid=NULL, last_error=?, updated_at=? WHERE id=?", [error.message, now(), row.id]);
+              fs.mkdirSync(LOG_DIR, { recursive: true });
+              fs.appendFileSync(path.join(LOG_DIR, `forward-${row.id}.log`), `auto reconnect failed: ${error.message}\n`);
+              try {
+                const forward = getForward(row.id);
+                const connection = getConnection(forward.connection_id);
+                notifyIssue(`forward:${Number(row.id)}:down`, {
+                  type: "forward",
+                  level: "error",
+                  title: "转发自动重连失败",
+                  message: `${forwardNotifyLabel(connection, forward)}\n${error.message}`,
+                  action: { view: "forwards", connection_id: connection.id, forward_id: Number(row.id) }
+                });
+              } catch {}
+            }
+          }).catch(error => appendSystemLog(`转发状态检查失败：${error.message}`));
         }
       } finally {
         healthMonitorBusy = false;

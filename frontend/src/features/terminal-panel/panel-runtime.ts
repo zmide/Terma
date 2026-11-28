@@ -175,7 +175,7 @@ export function createTerminalPanelRuntime() {
         }, close: key => {model.close(key);}};
       paintPanel(element, model, port, region);
     }
-    for (const button of document.querySelectorAll<HTMLElement>('[data-terminal-quick-command-toggle],#terminalPanelToggleButton')) {
+    for (const button of document.querySelectorAll<HTMLElement>('[data-terminal-quick-command-toggle],[data-terminal-panel-toggle],#terminalPanelToggleButton')) {
       button.classList.toggle('active', visible); button.setAttribute('aria-pressed', String(visible));
       button.title = text(visible ? 'hide' : 'show'); button.setAttribute('aria-label', button.title);
       button.setAttribute('aria-controls', 'terminalPanelWorkspace');

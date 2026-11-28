@@ -35,6 +35,7 @@ function loadConnectionViews() {
       tr:key=>key,notify(){},api:async()=>({})
     });
     if (name === "../data-exchange/exchange-model") return loadFrontendService("frontend/src/features/data-exchange/exchange-model.ts");
+    if (name === "../forwards/forward-bulk") return loadFrontendService("frontend/src/features/forwards/forward-bulk.ts");
     if (name.includes("TermaButton")) return {TermaButton:(_props, {attrs, slots}) => vue.h("button", attrs, slots.default?.())};
     if (name.includes("connection-mount")) return {connectionIcon:() => vue.h("i"), connectionEmptyState:(_, title) => vue.h("span", title)};
     if (name.includes("RemoteProfileForm")) return {RemoteProfileForm:vue.defineComponent({render:() => null})};

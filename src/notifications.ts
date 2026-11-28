@@ -188,21 +188,37 @@ function notifyEvent(event, options: any = {}) {
   const now = Date.now();
   const last = Number(lastSent.get(key) || 0);
   if (cooldownMs > 0 && now - last < cooldownMs) return null;
+  const notification = addNotification({ ...event, key });
   lastSent.set(key, now);
-  return addNotification({ ...event, key });
+  return notification;
 }
 
 function notifyIssue(key, event, options: any = {}) {
+  if (activeIssues.has(key)) return null;
+  const notification = notifyEvent({ ...event, key }, options);
+  if (!notification) return null;
   activeIssues.add(key);
-  saveState();
-  return notifyEvent({ ...event, key }, options);
+  try {
+    saveState();
+  } catch (error) {
+    activeIssues.delete(key);
+    lastSent.delete(key);
+    throw error;
+  }
+  return notification;
 }
 
 function notifyRecovery(key, event, options: any = {}) {
   if (!activeIssues.has(key)) return null;
   activeIssues.delete(key);
   saveState();
+  lastSent.delete(key);
   return notifyEvent({ level: "success", ...event, key: `${key}:recovered` }, { cooldown_ms: options.cooldown_ms ?? 0 });
+}
+
+function clearIssue(key: string) {
+  if (activeIssues.delete(key)) saveState();
+  lastSent.delete(key);
 }
 
 function listNotifications(since = 0, language = "zh-CN") {
@@ -219,5 +235,6 @@ module.exports = {
   normalizeNotificationLanguage,
   notifyEvent,
   notifyIssue,
+  clearIssue,
   notifyRecovery
 };

@@ -3,6 +3,7 @@ import {h,render,type VNodeChild} from 'vue';
 import {TermaButton} from '@/shared/ui/TermaButton';
 import {settingsIcon as icon} from '@/features/settings/settings-icon';
 import {createRunningForwards,type RunningPort,type ForwardRow} from './running-forwards';
+import {needsStop} from '../forwards/forward-bulk';
 import '@/styles/running-forwards.css';
 interface View {target:HTMLElement;host:HTMLElement;cleanup():void;paint():void}
 export function createRunningViews(port:RunningPort){
@@ -24,7 +25,7 @@ export function createRunningViews(port:RunningPort){
         value.url?h('a',{class:'open-forward-link',href:value.url,target:'_blank',rel:'noopener noreferrer',title:t('common:auto.open')},[icon('external-link'),h('span',null,t('common:auto.open'))]):h('span',{class:'running-no-url'},label('no_running_address')),
         value.url?button(t('common:auto.copy'),()=>service.copy(forward.id),'copy','icon-button'):null,
         button(t('common:actions.retry'),()=>service.command(forward.id,'retry'),'rotate-cw','icon-button running-retry',disabled),
-        button(forward.status==='failed'?t('common:auto.clear'):t('connections:actions.stop_forwards'),()=>service.command(forward.id,'stop'),forward.status==='failed'?'circle-x':'square','danger icon-button running-stop',disabled),
+        button(t('connections:actions.stop_forwards'),()=>service.command(forward.id,'stop'),'square','danger icon-button running-stop',disabled),
         forward.last_error&&forward.updated_at?button(t('common:workspace.failure_logs'),()=>service.logs(forward.id),'scroll-text','forward-error-log-link'):null
       ])
     ]);
@@ -38,8 +39,8 @@ export function createRunningViews(port:RunningPort){
   function tools(){const busy=!!service.model.toolbar;return h('div',{class:'running-tools explorer-action-strip explorer-compact-actions'},[
     button(label('manage_all'),()=>service.manage(),'route','primary'),
     h('div',{class:'explorer-aux-actions'},[
-      button(t('connections:auto.restore_forwards'),()=>service.toolbar('restore'),'history','icon-button',busy||service.model.busy.size>0),
-      button(label('stop_all'),()=>service.toolbar('stop'),'square','danger icon-button',busy||service.model.busy.size>0)
+      button(t('common:auto.start_all_forwards'),()=>service.toolbar('start'),'play','icon-button',busy||service.model.busy.size>0||!port.connections().some(c=>c.forwards.length)),
+      port.connections().some(c=>c.forwards.some(needsStop))?button(label('stop_all'),()=>service.toolbar('stop'),'square','danger icon-button',busy||service.model.busy.size>0):null
     ])
   ]);}
   function mount(target:HTMLElement,kind:'list'|'tools'){

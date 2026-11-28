@@ -195,6 +195,24 @@ async function runTerminalToolbarUiScenario(browser, options = {}) {
     const expectedStatusColor=theme==='light'?'rgb(22, 130, 95)':'rgb(70, 194, 168)';
     await execute(`const fixture=document.querySelector('#toolbarFixture');fixture.style.width='${width}px';fixture.style.right='auto';hideActionMenu();closeModal();terminalKeysVisible=true;terminalCtrlArmed=false;terminalCtrlLocked=false;window.termaTerminalKeys.refresh(__toolbarKey);applyTheme('${theme}');await setTermaLanguage('${language}',{render:false});window.termaTerminalToolbarService.status.set(__toolbarKey,'connected');window.termaTerminalState.terminalSessions.get(__toolbarKey).connected=true;window.termaTerminalState.terminalSessions.get(__toolbarKey).autoReconnectPending=false;window.termaTerminalConnectionRuntime.updateTerminalConnectionStatus(__toolbarConnection,__toolbarKey,'connected');window.termaTerminalToolbar?.refresh(__toolbarKey);`);
     await delay(100);await layout(prefix);await shot(`${prefix}-toolbar`);
+    await check(`${prefix} SFTP switching is the first visible action`, `(()=>{
+      const actions=document.querySelector('#toolbarFixture .terminal-actions'),buttons=[...actions.children].filter(n=>n.checkVisibility());
+      const ordered=buttons.sort((a,b)=>Number(getComputedStyle(a).order)-Number(getComputedStyle(b).order));
+      return ordered[0]?.classList.contains('terminal-action-sftp');
+    })()`);
+    await check(`${prefix} panel toggle follows mobile visibility`, `document.querySelector('#toolbarFixture .mobile-terminal-panel-toggle').checkVisibility()===(innerWidth<=760)`);
+    if(width<=760){
+      await check(`${prefix} mobile panel toggle preserves terminal keyboard focus`, `(()=>{
+        const event=new PointerEvent('pointerdown',{bubbles:true,cancelable:true,pointerType:'touch'});
+        document.querySelector('#toolbarFixture .mobile-terminal-panel-toggle').dispatchEvent(event);
+        return event.defaultPrevented;
+      })()`);
+      await execute(`if(window.termaEfficiency.panel.visible())window.termaEfficiency.panel.toggle();`);
+      await click('#toolbarFixture .mobile-terminal-panel-toggle');
+      await check(`${prefix} mobile panel toolbar opens the shared panel`, `window.termaEfficiency.panel.visible()&&document.querySelector('#toolbarFixture .mobile-terminal-panel-toggle').getAttribute('aria-pressed')==='true'`);
+      await click('#toolbarFixture .mobile-terminal-panel-toggle');
+      await check(`${prefix} mobile panel toolbar closes the shared panel`, `!window.termaEfficiency.panel.visible()&&document.querySelector('#toolbarFixture .mobile-terminal-panel-toggle').getAttribute('aria-pressed')==='false'`);
+    }
     const sftpButton = '#toolbarFixture .terminal-action-sftp';
     const moveAway = async () => {
       browser.webContents.sendInputEvent({type:'mouseMove',x:2,y:Math.floor(await execute('return innerHeight/2;'))});

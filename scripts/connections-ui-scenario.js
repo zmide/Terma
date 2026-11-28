@@ -41,13 +41,15 @@ async function runConnectionsUiScenario(browser) {
     ssh:['static-forwards-start-all','static-forwards-stop-all','workspace-connection-check-all']
   };
   const toolbar=async(prefix,kind)=>{
-    const controls=directActions[kind];
+    const hasStoppable=await execute(`connections.some(c=>(c.forwards||[]).some(f=>['running','reconnecting','failed'].includes(f.status)||Number(f.pid)||Number(f.restore)))`);
+    const controls=directActions[kind].filter(action=>action!=='static-forwards-stop-all'||hasStoppable);
     await menuCheck(prefix+' '+kind+' shows accessible, centered direct actions',`(()=>{
       const bar=$('explorerTools'),bounds=bar.getBoundingClientRect(),buttons=[...bar.querySelectorAll('.connection-quick-actions button')];
       const rows=new Set(buttons.map(b=>Math.round(b.getBoundingClientRect().top))).size;
       const maxRows=${kind==='ssh'?1:2};
       return rows>0 && rows<=maxRows && !bar.querySelector('[data-action="workspace-remote-menu"],[data-action="workspace-connection-menu"]')
         && !bar.querySelector('[data-action="workspace-remote-refresh"]')
+        && ${kind!=='ssh'||hasStoppable?'true':`!bar.querySelector('[data-action="static-forwards-stop-all"]')`}
         && ${JSON.stringify(controls)}.every(action=>buttons.some(b=>b.dataset.action===action||b.id===action))
         && buttons.every(b=>{const r=b.getBoundingClientRect(),g=b.querySelector('svg')?.getBoundingClientRect(),label=b.getAttribute('aria-label');
           return b.checkVisibility()&&r.width>=32&&r.height>=26&&r.left>=bounds.left&&r.right<=bounds.right&&g
@@ -84,9 +86,12 @@ async function runConnectionsUiScenario(browser) {
       await click('#explorerTools #workspace-remote-xserver');
       await click('#explorerTools [data-action="workspace-show-connections"]');
       await menuCheck('Create from SSH opens the SSH explorer',`primaryView==='connections' && !!$('connectionSearch')`);
+      await menuCheck('Stopped connections hide the global stop action',`!document.querySelector('#explorerTools [data-action="static-forwards-stop-all"]')`);
+      await execute(`window.__toolbarConnections=connections;connections=connections.map((c,i)=>i?c:{...c,forwards:[{id:9799,status:'failed',restore:1}]});window.termaConnectionViews.renderConnections();window.termaConnectionViews.renderExplorerTools()`);
       for (const action of directActions.ssh) await click('#explorerTools [data-action="'+action+'"]');
       assert.deepEqual(await execute('window.__toolbarCalls'),[...directActions.remote.slice(1),...directActions.ssh]);
     } finally {
+      await execute(`if(window.__toolbarConnections){connections=window.__toolbarConnections;delete window.__toolbarConnections;window.termaConnectionViews.renderConnections();window.termaConnectionViews.renderExplorerTools()}`);
       await execute('[window.termaForwardGlobal.service.startAll,window.termaForwardGlobal.service.stopAll,window.termaConnectionHealthBatch.checkAll,window.termaX11.openManager]=window.__originalToolbar;void 0');
     }
   };

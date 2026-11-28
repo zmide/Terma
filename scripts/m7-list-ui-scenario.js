@@ -56,10 +56,11 @@ async function runM7ListUiScenario(browser,{viewport='desktop'}={}){
   await click('.remote-host-head');
   await wait('document.querySelector(".remote-profile-row")');
   await check(name+' pointer expansion persists the original host key',`JSON.parse(localStorage.getItem('openRemoteHostsV2')).includes(JSON.stringify(['host','Review group','ftp.example.test']))`);
-  await shot(name+'-remote-list');await click('.remote-profile-row .connection-favorite');await wait('window.termaRemoteProfiles.byId(7101)?.favorite===1');await check(name+' favorite click sends true',`window.__m7List.calls.some(c=>c.url.endsWith('/7101/flags')&&c.body.favorite===true)`);
+  await shot(name+'-remote-list');await check(name+' remote favorites are removed',`!document.querySelector('.remote-profile-row .connection-favorite')&&!window.__m7List.calls.some(c=>c.url.endsWith('/7101/flags'))`);
   await evaluate(`window.__m7List.duplicate=window.termaRemoteList.duplicate(7101);`);await evaluate(`await window.__m7List.duplicate;window.__m7List.remove=window.termaRemoteList.remove(7101);`);await wait('document.querySelector(".forward-question")');await shot(name+'-remote-delete-confirm');await click('.forward-question button:last-child');await evaluate(`await window.__m7List.remove;`);await check(name+' cancel leaves remote profile intact',`!!window.termaRemoteProfiles.byId(7101)`);
   await evaluate(`window.__m7List.mode='error';window.__m7List.failed=window.termaRemoteList.duplicate(7101).catch(()=>true);await window.__m7List.failed;window.__m7List.mode='';await window.termaRemoteList.duplicate(7101);`);await check(name+' mutation failure releases busy state for retry',`!window.termaRemoteList.busy(7101)`);
   await evaluate(`window.termaWorkspaceShell.showPrimary('connections');groupOpen.add('Review group');window.termaConnectionViews.renderConnections();`);
+  await check(name+' SSH favorites are removed',`!document.querySelector('#connectionGroups .connection-favorite,[data-action="connection-favorite"]')`);
   const menu='[data-action="connection-menu"][data-connection-id="6101"]';
   await wait(`document.querySelector(${JSON.stringify(menu)})?.checkVisibility()`);
   await click(menu);

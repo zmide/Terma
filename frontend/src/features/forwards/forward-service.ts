@@ -42,12 +42,13 @@ export function createForwardService(port:ForwardPort,alive:()=>boolean,paint:()
   });}
   async function toggle(id:number){return run('toggle:'+id,async()=>{
     const original=snapshot(find(id));if(!original)return;
-    if(!active(original.forward)&&original.forward.mode!=='remote'){
+    const stopping=needsStop(original.forward);
+    if(!stopping&&original.forward.mode!=='remote'){
       if(!await resolveForwardConflict(port,original,alive,()=>find(id),ask))return;
     }
     if(!alive()||!find(id)||find(id)!.connection.id!==original.connection.id)return;
-    try{await port.api(`/api/forwards/${id}/${active(original.forward)?'stop':'start'}`,{method:'POST'});}catch(e){await reload();if(alive()&&!active(original.forward))await port.repair(original.connection.id,e);throw e;}
-    port.notify(t(active(original.forward)?'common:notifications.forward_stopped_action':'common:notifications.forward_started_action'),'success');await reload();
+    try{await port.api(`/api/forwards/${id}/${stopping?'stop':'start'}`,{method:'POST'});}catch(e){await reload();if(alive()&&!stopping)await port.repair(original.connection.id,e);throw e;}
+    port.notify(t(stopping?'common:notifications.forward_stopped_action':'common:notifications.forward_started_action'),'success');await reload();
   });}
   async function templateSave(){return run('template-save',async()=>{
     const value=payload({...state.draft},t),id=state.templateId,existing=port.templates().find(v=>String(v.id)===id);
@@ -66,17 +67,18 @@ export function createForwardService(port:ForwardPort,alive:()=>boolean,paint:()
       if(ids.some(id=>!port.connections().some(c=>c.id===id)))return;
       const result=await request<{created?:unknown[]}>(port.api,`/api/forward-templates/${encodeURIComponent(id)}/apply`,{method:'POST',body:JSON.stringify({connection_ids:ids})});await reload();port.notify(t('common:notifications.exact.forward_template_applied',{count:result.created?.length||0}),'success');}
   });}
-  async function bulk(kind:'start'|'stop',group?:string){
-    const items=rows(port).filter(r=>(group===undefined||(r.forward.group_name||'')===group)&&(kind==='start'?!active(r.forward):needsStop(r.forward))),targets=captureBulk(port,items.map(r=>r.forward.id));
+  async function bulk(kind:'start'|'stop',group?:string,ids?:number[]){
+    const selected=ids?new Set(ids):null;
+    const items=rows(port).filter(r=>(!selected||selected.has(r.forward.id))&&(group===undefined||(r.forward.group_name||'')===group)&&(kind==='start'?!active(r.forward):needsStop(r.forward))),targets=captureBulk(port,items.map(r=>r.forward.id));
     return run('bulk-'+kind,async()=>{const result=await operateBulk(port,targets,kind,alive,async id=>{const row=snapshot(find(id));return !!row&&(row.forward.mode==='remote'||await resolveForwardConflict(port,row,alive,()=>find(id),ask));});await reload();port.notify(t('connections:forward_manager.bulk_result',result),result.failed||result.skipped?'error':'success');});
   }
   return {state,edit,apply,save,remove,toggle,templateSave,templateAction,run,bulk,
     recommend:()=>run('recommend',async()=>{const value={...state.draft},id=state.editing;const result=await request<{recommended_port:number}>(port.api,'/api/ports/recommend',{method:'POST',body:JSON.stringify({host:value.bind_host.trim()||'127.0.0.1',port:Number(value.bind_port)||6000,exclude_id:id})});if(alive()&&state.editing===id&&state.draft.bind_host===value.bind_host&&state.draft.bind_port===value.bind_port&&validId(result.recommended_port)&&result.recommended_port<=65535)state.draft.bind_port=String(result.recommended_port);}),
-    toolbar:(kind:'restore'|'start'|'stop',connectionId=0)=>run(kind,async()=>{if(kind==='restore'){const result=await request<{ok:number;failed:number}>(port.api,'/api/forwards/restore',{method:'POST'});port.notify(t('common:notifications.restore_forwards_result',{success:result.ok,failed:result.failed}),result.failed?'error':'success');}else{
+    toolbar:(kind:'start'|'stop',connectionId=0)=>run(kind,async()=>{
       const connection=port.connections().find(c=>c.id===connectionId);if(!connection)return;
       const ids=connection.forwards.map(f=>f.id),checked=new Map(connection.forwards.map(f=>[f.id,signature(connection,f)]));
       if(kind==='start')for(const f of connection.forwards.filter(f=>!active(f)&&f.mode!=='remote')){const row=snapshot(find(f.id));if(!row||!await resolveForwardConflict(port,row,alive,()=>find(f.id),ask))return;const next=find(f.id);if(!next)return;checked.set(f.id,signature(next.connection,next.forward));}
       const now=port.connections().find(c=>c.id===connectionId);if(!now||now.forwards.length!==ids.length||now.forwards.some(f=>checked.get(f.id)!==signature(now,f)))return;
       if(!alive())return;await port.api(`/api/connections/${connectionId}/${kind}-forwards`,{method:'POST'});
-    }await reload();})};
+    await reload();})};
 }

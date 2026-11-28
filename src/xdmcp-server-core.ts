@@ -31,7 +31,7 @@ function resolveManagementConnection(profile: any, dependencies: any) {
   }
   const matches = connections
     .filter((item: any) => normalizeHost(item.ssh_host) === host)
-    .sort((a: any, b: any) => Number(Boolean(b.favorite)) - Number(Boolean(a.favorite)) || Number(a.id) - Number(b.id));
+    .sort((a: any, b: any) => Number(a.id) - Number(b.id));
   if (!matches.length) {
     const error: any = new Error(requested
       ? `已关联的 SSH 管理连接不存在，请为 ${protocol} 重新选择同主机的 SSH 管理连接`

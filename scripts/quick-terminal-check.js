@@ -146,7 +146,8 @@ async function main() {
   };
   const {createQuickConnectSearchService} = loadFrontendService("frontend/src/features/quick/quick-connect-search-service.ts");
   const search = createQuickConnectSearchService(searchPort);
-  assert.deepEqual(Array.from(search.connectionRows(), item => item.id), [2,1,3]);
+  assert.deepEqual(Array.from(search.connectionRows(), item => item.id), [1,2,3],
+    "legacy connection favorite flags do not affect quick connection ordering");
   assert.deepEqual(Array.from(search.connectionRows("node 2"), item => item.id), [2]);
   assert.deepEqual(Array.from(search.connectionRows("prod.example"), item => item.id), [2]);
   assert.deepEqual(Array.from(search.connectionRows("root@prod.example"), item => item.id), [2]);

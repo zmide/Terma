@@ -46,7 +46,6 @@ renderWelcome: (...args: any[]) => any;
 healthResults: any;
 translatedTermaPhrase: (...args: any[]) => any;
 connectionIdentityWarningMessage: (...args: any[]) => any;
-connectionHasRunningForwards: (...args: any[]) => any;
 remoteConnectionSearch: any;
 filteredRemoteProfiles: (...args: any[]) => any;
 remoteGroupOpen: any;
