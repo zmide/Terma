@@ -2,6 +2,7 @@ import {terminalServices} from '@/features/terminal/installed-services';
 import { defineComponent, Fragment, h, type PropType, type VNodeChild } from 'vue';
 import { settingsIcon } from '@/features/settings/settings-icon';
 import { TermaButton } from '@/shared/ui/TermaButton';
+import {PanelToggleButton} from '../terminal-panel/PanelToggleButton';
 
 export interface TerminalToolbarModel {
   key: string;
@@ -94,6 +95,7 @@ export const TerminalToolbarView = defineComponent({
       const actionsPort = terminalServices.termaTerminalToolbarService?.actions;
       const actions: VNodeChild[] = [
         button(model, 'icon-button terminal-action-sftp', 'folder-sync', 'SFTP', model.sftpTitle, () => actionsPort?.sftp(model.connectionId)),
+        h(PanelToggleButton),
       ];
       if (model.hasLocalFiles) actions.push(button(model, 'icon-button local-files-open-button', 'hard-drive', '', model.localFilesTitle, undefined, {
         'data-action': 'local-files-new-tab', 'data-tab-key': model.key

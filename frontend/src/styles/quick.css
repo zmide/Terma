@@ -54,8 +54,16 @@
 .topbar #sftpTaskCenterButton[aria-expanded="true"] { background:color-mix(in srgb,var(--accent2) 10%,var(--panel)); }
 .topbar #terminalPanelToggleButton[aria-pressed="true"] { color:var(--accent2); }
 .terminal-panel-toggle-button[aria-pressed="false"] .terminal-panel-toggle-fill { display:none; }
+.terminal-toolbar .terminal-actions > .mobile-terminal-panel-toggle,
+.sftp-toolbar-actions > .mobile-terminal-panel-toggle { display:none; }
 .topbar > #sftpTaskCenter { align-self:center; }
 @media (max-width:760px) {
+  .terminal-toolbar .terminal-actions > .mobile-terminal-panel-toggle,
+  .sftp-toolbar-actions > .mobile-terminal-panel-toggle { display:inline-flex; order:-1; }
+  .terminal-actions .terminal-action-sftp,
+  .sftp-toolbar-actions > .sftp-action-terminal { order:-2; }
+  .sftp-embedded .sftp-toolbar-actions > .mobile-terminal-panel-toggle { display:none; }
+  .mobile-terminal-panel-toggle[aria-pressed="true"] { color:var(--accent2); background:var(--hover); }
   .content > .topbar { align-items:center; gap:2px; padding:6px 8px; }
   .topbar #workspaceQuickActions { display:flex; align-items:center; gap:2px; }
   .topbar > .workspace-heading { min-width:0; flex:1 1 auto; }

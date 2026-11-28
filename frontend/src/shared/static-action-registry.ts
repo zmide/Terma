@@ -104,10 +104,6 @@ const actions: Record<string, Record<string, StaticActionHandler>> = {
     },
     'connection-open-sftp': ({dataset}) => filesServices.termaSftpPage.open(connectionId(dataset)),
     'connection-open-forwards': ({dataset}) => forwardsServices.termaForwardWorkspace.openConnection(connectionId(dataset)),
-    'connection-favorite': ({event, dataset}) => {
-      event.stopPropagation();
-      return connectionsServices.termaConnectionList?.toggleFavorite(connectionId(dataset), Number(dataset.favorite || 0));
-    },
     'connection-menu': ({event, dataset}) => {
       if (event instanceof MouseEvent) return connectionsServices.termaConnectionMenu?.open(event, connectionId(dataset));
     },

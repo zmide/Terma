@@ -166,7 +166,7 @@
   .mobile-workspace-tabs:not([hidden]) { display:flex; flex:1 1 auto; min-width:0; align-items:center; gap:4px; height:44px; overflow-x:auto; overflow-y:hidden; scrollbar-width:none; overscroll-behavior-x:contain; touch-action:pan-x; pointer-events:auto; }
   .mobile-workspace-tabs::-webkit-scrollbar { display:none; }
   #mobileExplorerTabs:not([hidden]) { flex:0 0 54px; padding:4px 8px; border-bottom:1px solid var(--line); background:var(--panel); }
-  .mobile-workspace-tab { display:inline-flex; flex:0 0 auto; align-items:center; min-width:96px; max-width:200px; height:38px; padding:0 0 0 6px; border:1px solid var(--line); border-radius:5px; background:var(--panel); color:var(--muted); font-size:12px; white-space:nowrap; }
+  .mobile-workspace-tab { display:inline-flex; flex:0 0 auto; align-items:center; box-sizing:border-box; min-width:96px; max-width:200px; height:44px; padding:0 0 0 6px; border:1px solid var(--line); border-radius:3px; overflow:hidden; background:var(--panel); color:var(--muted); font-size:12px; white-space:nowrap; }
   .mobile-workspace-tab-main { display:inline-flex; align-items:center; justify-content:flex-start; gap:5px; flex:1 1 auto; min-width:44px; height:44px; min-height:44px; padding:0 4px 0 0; border:0; border-radius:3px; background:transparent; color:inherit; font:inherit; box-shadow:none; }
   .mobile-workspace-tab-title { min-width:0; overflow:hidden; text-overflow:ellipsis; }
   .mobile-workspace-tab-close { display:inline-grid; flex:0 0 44px; width:44px; min-width:44px; height:44px; min-height:44px; padding:0; border:0; border-radius:3px; place-items:center; background:transparent; color:var(--text); font-size:18px; line-height:1; box-shadow:none; touch-action:manipulation; }
@@ -179,7 +179,8 @@
   .terma-workspace-root .terma-button.mobile-workspace-tab-main {height:44px;min-height:44px;padding:0 4px 0 0;border:0;border-radius:3px;background:transparent;color:inherit;font:inherit;box-shadow:none;gap:5px;}
   .terma-workspace-root .terma-button.mobile-workspace-tab-close {height:44px;min-height:44px;padding:0;border:0;border-radius:3px;background:transparent;color:var(--text);font-size:18px;line-height:1;box-shadow:none;}
   .terma-workspace-root .terma-button.mobile-workspace-tab-main:hover,
-  .terma-workspace-root .terma-button.mobile-workspace-tab-close:hover {color:inherit;background:var(--buttonHover);box-shadow:none;}
+  .terma-workspace-root .terma-button.mobile-workspace-tab-close:hover {color:inherit;background:transparent;box-shadow:none;}
+  .mobile-workspace-tab-close svg {width:14px;height:14px;}
   .terma-shell-root.mobile-tabs .terma-button {padding:6px 2px;border:0;border-radius:0;box-shadow:none;background:transparent;color:var(--muted);}
   .terma-shell-root.mobile-tabs .terma-button.active,
   .terma-shell-root.mobile-tabs .terma-button.active:hover {color:var(--accent2);background:var(--hover);}

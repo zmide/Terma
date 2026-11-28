@@ -8,6 +8,7 @@ import { sftpFilePresentation } from './file-kind';
 import { sftpSelection, type SftpSelectionEvent } from './selection';
 import { fitSftpRowActions } from './row-actions';
 import {createFileListWindow} from '../file-list-window';
+import {PanelToggleButton} from '../../terminal-panel/PanelToggleButton';
 import '@/styles/sftp.css';
 import '@/styles/file-list-window.css';
 
@@ -87,6 +88,7 @@ function paint(entry: Entry, part: SftpPart, state?: { kind: string; detail?: st
     const statusLabel = t(m.status === 'connecting' ? 'auto.connecting' : m.status === 'connected' ? 'auto.disconnect' : 'auto.reconnect_sftp');
     content = h('div', { class: 'sftp-toolbar-actions' }, [
       button('square-terminal', t('auto.open_terminal'), () => run('terminal'), { class: 'icon-button sftp-action-terminal' }),
+      h(PanelToggleButton),
       !m.quick ? button(m.favorite ? 'star-off' : 'star', t(m.favorite ? 'auto.unfavorite_current' : 'auto.favorite_current'), () => run('favorite'), { id: 'sftpFavoriteToggle', class: ['icon-button', m.favorite ? 'is-active' : ''] }) : null,
       button('folder-plus', t('menu.new_folder'), () => run('mkdir')),
       button('file-plus-2', t('menu.new_file'), () => run('create')),

@@ -118,6 +118,11 @@ async function runSftpVueUiScenario(browser, options = {}) {
     for (const language of ['zh-CN', 'en-US']) {
       const name = `${language}-${theme}`;
       await execute(`applyTheme(${JSON.stringify(theme)});await setTermaLanguage(${JSON.stringify(language)},{render:false});const f=window.__sftpVueFixture;window.termaSftpViews.refresh(f.key,f.options);window.termaSftpColumns.syncSftpListLayout(document.querySelector('#sftpList'));`);
+      await check(`${name} terminal switching is first and panel toggle is mobile only`, `(()=>{
+        const actions=document.querySelector('.sftp-vue-fixture .sftp-toolbar-actions'),buttons=[...actions.children].filter(n=>n.checkVisibility());
+        buttons.sort((a,b)=>Number(getComputedStyle(a).order)-Number(getComputedStyle(b).order));
+        return buttons[0]?.classList.contains('sftp-action-terminal')&&actions.querySelector('.mobile-terminal-panel-toggle').checkVisibility()===(innerWidth<=760);
+      })()`);
       await check(`${name} path and favorites share a row on desktop and fit on mobile`, `(()=>{
         const root=window.__sftpVueFixture.root,bar=root.querySelector('.sftp-location-bar');
         const path=bar.querySelector('.sftp-navigation-row').getBoundingClientRect();

@@ -4,7 +4,7 @@ export interface RunningForward {id:number;mode:string;status?:string;bind_host?
 export interface ForwardConnection {id:number;name:string;ssh_host?:string;forwards:RunningForward[]}
 export interface ForwardRow {connection:ForwardConnection;forward:RunningForward;title:string;rule:string;mode:string;status:string;url:string;quality:string;failedAt:string}
 export interface RunningPort {api:Api;tr:Translate;connections():ForwardConnection[];visible():boolean;locale():string;stored():string;store(value:string):void;quality(forward:RunningForward):string;access(forward:RunningForward):string;conflict(id:number):Promise<boolean|{accepted:boolean;bindPort?:number}>;reload():Promise<unknown>;manage(id:number):void;copy(value:string):Promise<unknown>;logs(time:number):void;notify(message:string,kind:'info'|'success'|'error'):void}
-export interface RunningModel {query:string;busy:Set<number>;toolbar:''|'restore'|'stop';error:string}
+export interface RunningModel {query:string;busy:Set<number>;toolbar:''|'start'|'stop';error:string}
 const validId=(id:number)=>Number.isSafeInteger(id)&&id>0;
 const active=(forward:RunningForward)=>['running','reconnecting','failed'].includes(forward.status||'');
 const endpoint=(host='',port=0)=>`${host.includes(':')&&!host.startsWith('[')?'['+host+']':host}:${port}`;
@@ -53,18 +53,16 @@ export function createRunningForwards(port:RunningPort){
     }catch(error){await port.reload().catch(()=>{});const message=errorMessage(error,port.tr(kind==='retry'?'common:notifications.exact.forward_retry_failed_action':'common:notifications.exact.forward_operation_failed'));if(visible()&&version===generation)model.error=message;port.notify(message,'error');return false;}
     finally{model.busy.delete(id);refresh();}
   }
-  async function toolbar(kind:'restore'|'stop'){
+  async function toolbar(kind:'start'|'stop'){
     if(!visible()||model.toolbar||model.busy.size)return false;
     const generation=version;model.toolbar=kind;model.error='';refresh();
     try{
-      if(kind==='stop'){
-        const ids=port.connections().flatMap(c=>c.forwards.filter(needsStop).map(f=>f.id));
-        const result=await operateBulk(port,captureBulk(port,ids),'stop',()=>visible()&&version===generation);
+        const ids=port.connections().flatMap(c=>c.forwards.filter(f=>kind==='start'||needsStop(f)).map(f=>f.id));
+        const result=await operateBulk(port,captureBulk(port,ids),kind,()=>visible()&&version===generation,async id=>{
+          const forward=locate(id)?.forward;if(!forward)return false;if(forward.mode==='remote')return true;
+          const result=await port.conflict(id);return typeof result==='boolean'?result:result.accepted;
+        });
         port.notify(port.tr('connections:forward_manager.bulk_result',result),result.failed||result.skipped?'error':'success');
-      }else{
-        const result=await port.api('/api/forwards/restore',{method:'POST'}) as {ok?:number;failed?:number};
-        port.notify(port.tr('common:notifications.restore_forwards_result',{success:result.ok||0,failed:result.failed||0}),result.failed?'error':'success');
-      }
       await reloadAccepted(generation);
       return true;
     }

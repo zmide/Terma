@@ -41,7 +41,6 @@ const {
 const { closeAllSftpSessions } = require("./sftp-session");
 const { stopAllExternalEdits } = require("./sftp-external-edit");
 const {
-  autostartConnections,
   closePersistentSshCommandSessions,
   restorePreviousForwards,
   startForwardHealthMonitor,
@@ -496,14 +495,9 @@ function createServerRuntime(options: any = {}) {
     }
     startSftpAutomationScheduler({serverFiles:!desktopIntegration});
     startupTaskTimer = setTimeout(async () => {
-      let autostart = {ok:0, failed:0, errors:[]};
+      // Keep the startup status shape compatible; per-rule restore is the only startup policy.
+      const autostart = {ok:0, failed:0, errors:[]};
       let restore = {ok:0, failed:0, errors:[]};
-      try {
-        autostart = await autostartConnections();
-      } catch (error) {
-        console.error(`autostart failed: ${error.message}`);
-        autostart = {ok:0, failed:1, errors:[{error:error.message}]};
-      }
       try {
         restore = await restorePreviousForwards();
       } catch (error) {

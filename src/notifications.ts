@@ -193,6 +193,7 @@ function notifyEvent(event, options: any = {}) {
 }
 
 function notifyIssue(key, event, options: any = {}) {
+  if (activeIssues.has(key)) return null;
   activeIssues.add(key);
   saveState();
   return notifyEvent({ ...event, key }, options);
@@ -202,7 +203,13 @@ function notifyRecovery(key, event, options: any = {}) {
   if (!activeIssues.has(key)) return null;
   activeIssues.delete(key);
   saveState();
+  lastSent.delete(key);
   return notifyEvent({ level: "success", ...event, key: `${key}:recovered` }, { cooldown_ms: options.cooldown_ms ?? 0 });
+}
+
+function clearIssue(key: string) {
+  if (activeIssues.delete(key)) saveState();
+  lastSent.delete(key);
 }
 
 function listNotifications(since = 0, language = "zh-CN") {
@@ -219,5 +226,6 @@ module.exports = {
   normalizeNotificationLanguage,
   notifyEvent,
   notifyIssue,
+  clearIssue,
   notifyRecovery
 };

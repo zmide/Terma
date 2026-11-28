@@ -14,7 +14,6 @@ export function installRemoteList() {
   const current = () => feature ||= createRemoteListRuntime(remoteListHost);
   remoteServices.termaRemoteList = {
     generate: (...args) => current().generate(...args),
-    favorite: (...args) => current().favorite(...args),
     duplicate: id => current().duplicate(id),
     remove: id => current().remove(id),
     toggleGroup: name => current().toggleGroup(name),

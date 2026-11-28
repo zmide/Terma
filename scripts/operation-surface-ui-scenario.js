@@ -84,6 +84,7 @@ async function runOperationSurfaceUiScenario(browser) {
           scoped:[...document.querySelectorAll('.left-pane [data-theme]')].map(node=>getComputedStyle(node).getPropertyValue('--sidebar').trim()),
           activityToken:getComputedStyle(document.documentElement).getPropertyValue('--activity').trim(),
           overflow:document.documentElement.scrollWidth>innerWidth+1,
+          hasStoppable:connections.some(c=>c.forwards.some(f=>['running','reconnecting','failed'].includes(f.status)||Number(f.pid)||Number(f.restore))),
           tools:[...document.querySelectorAll('#explorerTools :is(.running-tools,.log-list-tools,.batch-tools) button')].map(button=>{
             const {top,bottom,left,right}=button.getBoundingClientRect();
             const caption=button.querySelector('span');
@@ -98,11 +99,11 @@ async function runOperationSurfaceUiScenario(browser) {
       assert.equal(colors.hasGlobalRefresh, true, 'global refresh stays visible');
       if(['running','logs','command'].includes(primary)){
         const [main,...auxiliary]=colors.tools;
-        assert.equal(auxiliary.length,primary==='command'?1:2,'operation toolbar excludes redundant refresh');
+        assert.equal(auxiliary.length,primary==='running'?1+Number(colors.hasStoppable):primary==='command'?1:2,'operation toolbar keeps start-all and excludes redundant refresh and restore; stop only appears for active intent');
         assert.ok(main.text&&main.textFits&&main.icon,'primary caption is fully visible');
         assert.ok(auxiliary.every(b=>b.label&&b.icon&&!b.text),'auxiliary actions are labelled icons');
         assert.ok(auxiliary.every(b=>b.top===auxiliary[0].top),'auxiliary actions stay together');
-        if(primary==='running'){
+        if(primary==='running'&&auxiliary.length){
           assert.equal(auxiliary[0].top,main.top,'forward actions fit on the same row');
           assert.ok(auxiliary[0].left>=main.right,'auxiliary icons follow the primary action');
         }
@@ -111,7 +112,7 @@ async function runOperationSurfaceUiScenario(browser) {
       const name = `${language}-${theme}-${width}-${primary}`;
       fs.writeFileSync(path.join(directory, name+'.png'), (await browser.webContents.capturePage()).toPNG());
       report.push({name, colors});
-      if(primary==='running'&&width===1200){
+      if(primary==='running'&&width===1200&&colors.hasStoppable){
         await execute(`document.querySelector('.running-tools').style.width='150px';`);
         try{
           const narrow=await execute(`

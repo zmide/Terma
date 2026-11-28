@@ -21,7 +21,7 @@ export function renderWorkspaceTabs(tabs: WorkspaceTabView[], port: WorkspaceVie
     const dot = tab.status ? <span class={`tab-connection-dot ${tab.status}`} title={tab.statusLabel} aria-hidden="true" /> : null;
     if (mobile) return <div key={tab.key} class={['mobile-workspace-tab', tab.active && 'active', tab.selected && 'multi-selected']} role="presentation">
       {h(TermaButton, {class:'mobile-workspace-tab-main', role:'tab', 'aria-selected':String(tab.active), 'aria-checked':String(tab.selected), 'aria-label':tab.label, title:tab.tooltip, 'data-tab-key':tab.key, 'data-action':'mobile-workspace-tab-activate', onClick:action(port,'mobile-workspace-tab-activate')}, () => [dot,tabIcon(tab),<span class="mobile-workspace-tab-title">{tab.title}</span>])}
-      {tab.closable && !tab.pinned ? h(TermaButton, {class:'mobile-workspace-tab-close', 'aria-label':tab.closeLabel, title:tab.closeLabel, 'data-tab-key':tab.key, 'data-action':'workspace-tab-close', onPointerdown:action(port,'workspace-event-stop'), onClick:action(port,'workspace-tab-close')}, () => '×') : null}
+      {tab.closable && !tab.pinned ? h(TermaButton, {class:'mobile-workspace-tab-close', 'aria-label':tab.closeLabel, 'data-tab-key':tab.key, 'data-action':'workspace-tab-close', onPointerdown:action(port,'workspace-event-stop'), onClick:action(port,'workspace-tab-close')}, () => icon('x')) : null}
     </div>;
     return h(TermaButton, {
       key:tab.key, class:['tab', tab.active&&'active', tab.selected&&'multi-selected', tab.pinned&&'pinned', tab.broadcast&&'broadcast-selected', tab.activity&&`activity-${tab.activity}`, tab.dropTarget&&'sftp-drop-target'],

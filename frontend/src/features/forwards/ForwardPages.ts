@@ -7,6 +7,7 @@ import {active,filterRows,paginate,rows,type ForwardPort,type Row,type Draft} fr
 import {createForwardService} from './forward-service';
 import {action,forwardDialog,forwardFields,openForwardEditor} from './ForwardForms';
 import {forwardSort} from './forward-sort';
+import {needsStop} from './forward-bulk';
 import '@/styles/forward-pages.css';
 interface Owner {connectionId:number;scopeOwner:object|null;host:HTMLElement;paint():void;close():void;focus(id:number):void;service:ReturnType<typeof createForwardService>}
 interface SavedDraft {connectionId:number;draft:Draft;editing:number;templateId:string;templatesOpen:boolean}
@@ -43,14 +44,14 @@ export function createForwardPages(port:ForwardPort){
       ];
       const address=h('div',{class:'forward-address'},url?[h('code',null,url),h('a',{class:'open-forward-link',href:url,target:'_blank',rel:'noopener noreferrer'},[icon('external-link'),h('span',null,t('common:auto.open'))]),action(t('common:auto.copy'),()=>copy(url),'copy','',busy)]:h('span',null,manager('address_after_start')));
       const actions=h('div',{class:'forward-row-actions'},[
-          action(t(active(f)?'common:auto.stop':'common:auto.start'),()=>service.toggle(f.id),active(f)?'square':'play',active(f)?'':'primary',busy),
+          action(t(needsStop(f)?'common:auto.stop':'common:auto.start'),()=>service.toggle(f.id),needsStop(f)?'square':'play',needsStop(f)?'':'primary',busy),
           action(t('common:actions.edit'),()=>edit(f.id),'pencil','',busy),
           !connectionId?action(manager('server_rules'),()=>port.openConnection(connection.id),'server-cog'):null,
           action(t('connections:actions.more'),()=>{menuId=menu?0:f.id;paint();},'ellipsis','',busy),
           action(t('common:actions.delete'),()=>service.remove([f.id]),'trash-2','danger',busy)
       ]);
       return h('article',{key:f.id,class:['forward-rule-row',highlight===f.id?'is-focused':''],'data-forward-id':f.id},[
-        h('header',null,[connectionId?check(row.title,model.selected.has(f.id),()=>toggleSelected(f.id)):h('strong',null,row.title),h('span',{class:['forward-state',f.status||'stopped']},row.status)]),
+        h('header',null,[check(row.title,model.selected.has(f.id),()=>toggleSelected(f.id)),h('span',{class:['forward-state',f.status||'stopped']},row.status)]),
         connectionId?h('div',{class:'forward-rule-meta'},details):details,
         f.last_error?h('div',{class:'forward-error'},[h('span',null,f.last_error.slice(0,500)),f.updated_at?action(t('common:workspace.failure_logs'),()=>port.logs(Number(f.updated_at)),'scroll-text'):null]):null,
         connectionId?h('div',{class:'forward-rule-controls'},[address,actions]):[address,actions],
@@ -120,7 +121,7 @@ export function createForwardPages(port:ForwardPort){
     function namedGroups(items:Row[]){
       const names=[...new Set(items.map(r=>r.forward.group_name||''))].sort((a,b)=>a.localeCompare(b,port.locale(),{numeric:true}));
       return h('div',{class:'forward-group-list'},names.map(name=>{const key='forward-name:'+name,all=rows(port).filter(r=>(r.forward.group_name||'')===name),busy=!!state.busy.size;return h('section',{class:'forward-named-group',key:name,'data-forward-group':name},[
-        h('header',null,[action(name||manager('ungrouped'),()=>{model.groups.has(key)?model.groups.delete(key):model.groups.add(key);port.store('globalForwardCollapsedGroups',JSON.stringify([...model.groups]));paint();},model.groups.has(key)?'chevron-right':'chevron-down'),h('small',null,manager('group_rules',{count:all.length})),h('div',{class:'forward-row-actions'},[action(manager('start_group'),()=>service.bulk('start',name),'play','',busy||all.every(r=>active(r.forward))),action(manager('stop_group'),()=>service.bulk('stop',name),'square','danger',busy)])]),
+        h('header',null,[action(name||manager('ungrouped'),()=>{model.groups.has(key)?model.groups.delete(key):model.groups.add(key);port.store('globalForwardCollapsedGroups',JSON.stringify([...model.groups]));paint();},model.groups.has(key)?'chevron-right':'chevron-down'),h('small',null,manager('group_rules',{count:all.length})),h('div',{class:'forward-row-actions'},[action(manager('start_group'),()=>service.bulk('start',name),'play','',busy||all.every(r=>active(r.forward))),all.some(r=>needsStop(r.forward))?action(manager('stop_group'),()=>service.bulk('stop',name),'square','danger',busy):null])]),
         !model.groups.has(key)?h('div',{class:'forward-card-grid'},items.filter(r=>(r.forward.group_name||'')===name).map(card)):null
       ]);}));
     }
@@ -129,7 +130,12 @@ export function createForwardPages(port:ForwardPort){
       const connection=port.connections().find(c=>c.id===connectionId),busy=!!state.busy.size;
       return h('div',{class:['forward-page',connectionId?'forward-connection-page':'']},[
         h('header',{class:'forward-page-head'},[h('div',null,[h('h2',null,connection?connection.name+' · '+t('connections:forwards.workspace_title'):manager('title')),h('p',null,connection?t('connections:forwards.rules_count',{count:connection.forwards.length}):manager('subtitle',{count:all.length}))]),
-          h('div',{class:'forward-row-actions'},[connection?action(t(connection.forwards.some(active)?'connections:actions.stop_forwards':'connections:actions.start_forwards'),()=>service.toolbar(connection.forwards.some(active)?'stop':'start',connectionId),connection.forwards.some(active)?'square':'play','',busy):action(t('connections:auto.restore_forwards'),()=>service.toolbar('restore'),'history','',busy),!connectionId?action(manager('stop_all'),()=>service.bulk('stop'),'square','danger',busy):null,!connectionId?action(manager('add'),()=>edit(0),'plus','primary',busy):null])]),
+          h('div',{class:'forward-row-actions'},[
+            connection?action(t(connection.forwards.some(needsStop)?'connections:actions.stop_forwards':'connections:actions.start_forwards'),()=>service.toolbar(connection.forwards.some(needsStop)?'stop':'start',connectionId),connection.forwards.some(needsStop)?'square':'play','',busy):null,
+            !connectionId?action(t('common:auto.start_all_forwards'),()=>service.bulk('start'),'play','',busy||!all.length):null,
+            !connectionId&&all.some(r=>needsStop(r.forward))?action(manager('stop_all'),()=>service.bulk('stop'),'square','danger',busy):null,
+            !connectionId?action(manager('add'),()=>edit(0),'plus','primary',busy):null
+          ])]),
         state.error?h('p',{role:'alert',class:'forward-error'},state.error):null,
         connectionId?connection?form():h('p',null,t('connections:forwards.no_connection_selected')):h('section',{class:'forward-manager-filter'},[
           h('div',{class:'forward-statistics'},['all','running','reconnecting','failed','stopped'].map(status=>h('button',{type:'button',class:[status,model.status===status?'active':''],onClick:()=>change('status',status)},[h('strong',null,status==='all'?all.length:all.filter(r=>(r.forward.status||'stopped')===status).length),h('span',null,status==='all'?manager('total'):t('connections:forwards.'+status))]))),
@@ -140,7 +146,10 @@ export function createForwardPages(port:ForwardPort){
             choose(manager('group_mode'),model.group,[['flat',manager('no_grouping')],['ssh',manager('group_by_ssh')],['name',manager('group_by_name')]],v=>change('group',v),'group_mode')
           ])
         ]),
-        connectionId&&data.total?h('div',{class:'forward-bulk-bar'},[check(t('connections:forwards.select_all'),data.items.every(r=>model.selected.has(r.forward.id)),()=>{const all=data.items.every(r=>model.selected.has(r.forward.id));data.items.forEach(r=>all?model.selected.delete(r.forward.id):model.selected.add(r.forward.id));paint();},data.items.some(r=>model.selected.has(r.forward.id))&&!data.items.every(r=>model.selected.has(r.forward.id))),model.selected.size?action(t('connections:forwards.delete_selected',{count:model.selected.size}),()=>service.remove([...model.selected]),'trash-2','danger',busy):null]):null,
+        data.total?h('div',{class:'forward-bulk-bar'},[check(t('connections:forwards.select_all'),data.items.every(r=>model.selected.has(r.forward.id)),()=>{const all=data.items.every(r=>model.selected.has(r.forward.id));data.items.forEach(r=>all?model.selected.delete(r.forward.id):model.selected.add(r.forward.id));paint();},data.items.some(r=>model.selected.has(r.forward.id))&&!data.items.every(r=>model.selected.has(r.forward.id))),model.selected.size?[
+          all.some(r=>model.selected.has(r.forward.id)&&needsStop(r.forward))?action(manager('stop_selected',{count:model.selected.size}),()=>service.bulk('stop',undefined,[...model.selected]),'square','danger',busy):null,
+          action(t('connections:forwards.delete_selected',{count:model.selected.size}),()=>service.remove([...model.selected]),'trash-2','danger',busy)
+        ]:null]):null,
         h('section',{class:'forward-results'},[h('h3',null,manager('results',{count:data.total})),data.total?model.group==='ssh'?groups(data.items,canSort()):model.group==='name'?namedGroups(data.items):connectionId?data.items.map(card):h('div',{class:'forward-card-grid'},data.items.map(card)):h('div',{class:'forward-empty'},[icon('route'),h('strong',null,manager('empty')),h('p',null,manager('empty_hint'))])]),pager(data)
       ]);
     }

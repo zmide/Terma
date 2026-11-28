@@ -54,6 +54,7 @@ globalThis.__desktopStartupTestApi = {
   getStartupWindowReady: () => startupWindowReady,
   closeStartupWindow,
   createWindow,
+  configureWindowsWindowIdentity,
   bringMainWindowToFront,
   showWindow,
   normalizeLinuxDisplaySession,
@@ -131,6 +132,7 @@ function createHarness({
     appEvents: new Map(),
     processEvents: new Map(),
     appFocusCalls: [],
+    appUserModelIds: [],
     applicationMenus: [],
     ipcListeners: new Map(),
     ipcHandlers: new Map(),
@@ -295,7 +297,7 @@ function createHarness({
     isPackaged,
     setName() {},
     setPath: (name, value) => state.appPathOverrides.set(name, value),
-    setAppUserModelId() {},
+    setAppUserModelId: value => state.appUserModelIds.push(value),
     setToastActivatorCLSID() {},
     requestSingleInstanceLock: value => {
       state.singleInstanceRequests.push(value);
@@ -363,7 +365,7 @@ function createHarness({
     },
     require(id) {
       if (id === "electron") return electron;
-      if (id === "node:crypto") return { randomBytes: size => Buffer.alloc(size, 0x5a) };
+      if (id === "node:crypto") return { ...require("node:crypto"), randomBytes: size => Buffer.alloc(size, 0x5a) };
       if (id === "node:fs") return fs;
       if (id === "node:path") return path;
       if (id === "node:child_process") return {
@@ -444,6 +446,35 @@ function check(name, callback) {
   callback();
   console.log(`PASS ${name}`);
 }
+
+check("Windows source and packaged windows keep distinct branded identities and complete taskbar details", () => {
+  const sourceRoot = fs.mkdtempSync(path.join(os.tmpdir(), "terma source checkout-"));
+  temporaryRoots.push(sourceRoot);
+  const sourceExecutable = path.join(sourceRoot, "node_modules", "electron", "dist", "electron.exe");
+  for (const isPackaged of [false, true]) {
+    const {api, state} = createHarness({isPackaged, argv:isPackaged ? null : [sourceExecutable, root]});
+    api.createWindow();
+    const window = state.windows[0];
+    const appId = isPackaged ? "com.zmide.terma"
+      : `com.zmide.terma.source.${require("node:crypto").createHash("sha256").update(root.toLowerCase()).digest("hex").slice(0,16)}`;
+    assert.equal(state.appUserModelIds.at(-1), appId);
+    assert.equal(window.appDetails.appId, appId);
+    assert.equal(window.appDetails.appIconPath, path.join(root, "desktop", "assets", "icon.ico"));
+    assert.equal(window.appDetails.appIconIndex, 0);
+    assert.equal(window.appDetails.relaunchDisplayName, "Terma");
+    assert.equal(window.appDetails.relaunchCommand, `"${state.execPath}"${isPackaged ? "" : ` "${root}"`}`);
+    const auxiliary = {setAppDetails(details) { this.appDetails = details; }};
+    api.configureWindowsWindowIdentity(auxiliary);
+    assert.deepEqual(auxiliary.appDetails, window.appDetails);
+  }
+  assert.match(desktopMainSource, /createDetachedVncWindow[\s\S]*?configureWindowsWindowIdentity\(window\)/);
+  for (const platform of ["darwin", "linux"]) {
+    const {api, state} = createHarness({platform});
+    api.createWindow();
+    assert.equal(state.appUserModelIds.length, 0);
+    assert.equal(state.windows[0].appDetails, undefined);
+  }
+});
 
 check("Local terminal IPC accepts only the trusted desktop main frame", () => {
   const {api, state} = createHarness();

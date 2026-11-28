@@ -302,6 +302,13 @@ async function runWorkspaceShellUiScenario(window) {
     })()`),true,'the updated active tab is visible in the viewport');
     await capture(`${language}-${theme}-${width}-tab-add`);
     const closeSelector=width===390?'#mobileWorkspaceTabs .mobile-workspace-tab-close[data-tab-key="shell-added"]':'.tab[data-tab-key="shell-added"] .tab-close';
+    if(width===390) assert.equal(await execute(`(()=>{
+      const button=document.querySelector(${JSON.stringify(closeSelector)}),tab=button.closest('.mobile-workspace-tab');
+      const b=button.getBoundingClientRect(),r=tab.getBoundingClientRect(),style=getComputedStyle(button);
+      return !button.title&&!!button.getAttribute('aria-label')&&!!button.querySelector('svg')
+        &&b.left>=r.left-1&&b.right<=r.right+1&&b.top>=r.top-1&&b.bottom<=r.bottom+1
+        &&b.width>=44&&style.boxShadow==='none'&&style.backgroundColor==='rgba(0, 0, 0, 0)';
+    })()`),true,'mobile close is an accessible flat icon contained by its tab');
     await click(closeSelector);
     const closedTab=await execute(`(()=>{
       const pane=workspaceFindPaneForTab('shell-alpha'),neighbor=workspaceFindPaneForTab('shell-gamma');
@@ -312,6 +319,7 @@ async function runWorkspaceShellUiScenario(window) {
         neighbor:{keys:neighbor.tabs,active:neighbor.activeTabKey}};
     })()`);
     assert.deepEqual(closedTab,{keys:addedTab.expected.filter(key=>key!=='shell-added'),active:'shell-alpha',focused:'shell-alpha',closed:true,visible:true,neighbor:addedTab.neighborBefore});
+    if(width===390) assert.equal(await execute(`!document.querySelector('.terma-hover-tooltip')?.textContent.includes('Updated tab')`),true,'closing a mobile tab leaves no tooltip for the removed close action');
     await capture(`${language}-${theme}-${width}-tab-close`);
     if(width===1200){
       await delay(200);

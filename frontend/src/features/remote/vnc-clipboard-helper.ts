@@ -9,7 +9,7 @@ import type { RemoteProfile } from './profile-model';
 import { usesSshClipboard } from './vnc-clipboard-model';
 import type { VncSession } from './vnc-types';
 
-interface Connection extends ManagementConnection { favorite?: boolean }
+interface Connection extends ManagementConnection {}
 interface UninstallPlan { available?: boolean; reason?: unknown; package_names?: string[] }
 interface HelperDiagnostics {
   available?: boolean;
@@ -85,8 +85,7 @@ function matchingVncClipboardConnections(profile: RemoteProfile, connections: Co
   const user = String(profile.username || '').trim().toLowerCase();
   const preferred = (connection: Connection) => Number(Boolean(user && connection.ssh_user?.trim().toLowerCase() === user));
   return connections.filter(connection => normalizeRelatedHost(connection.ssh_host) === host)
-    .sort((left, right) => preferred(right) - preferred(left) || Number(Boolean(right.favorite)) - Number(Boolean(left.favorite))
-      || left.id - right.id);
+    .sort((left, right) => preferred(right) - preferred(left) || left.id - right.id);
 }
 
 function selectedSource(profile: RemoteProfile) {

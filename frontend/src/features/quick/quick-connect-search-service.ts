@@ -109,8 +109,7 @@ export function createQuickConnectSearchService(port: QuickConnectSearchPort): Q
     const exactIds = new Set(port.quickSshExactConnections(target).map(connection => Number(connection.id)));
     return [...port.connections]
       .filter(connection => !needle || exactIds.has(Number(connection.id)) || connectionSearchText(connection).includes(needle))
-      .sort((left, right) => Number(right.favorite || 0) - Number(left.favorite || 0)
-        || String(left.name || '').localeCompare(String(right.name || ''), 'zh-CN', {numeric:true}));
+      .sort((left, right) => String(left.name || '').localeCompare(String(right.name || ''), 'zh-CN', {numeric:true}));
   }
 
   function forwardRows(query: unknown = '') {
@@ -122,7 +121,6 @@ export function createQuickConnectSearchService(port: QuickConnectSearchPort): Q
       }
     }
     return rows.sort((left, right) => Number(right.forward.status === 'running') - Number(left.forward.status === 'running')
-      || Number(right.connection.favorite || 0) - Number(left.connection.favorite || 0)
       || String(left.forward.service_name || left.connection.name || '').localeCompare(
         String(right.forward.service_name || right.connection.name || ''),
         'zh-CN',

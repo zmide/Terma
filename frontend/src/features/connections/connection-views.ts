@@ -1,4 +1,6 @@
 import {connectionsServices} from '@/features/connections/installed-services';
+import {needsStop} from '../forwards/forward-bulk';
+import type {BulkConnection} from '../forwards/forward-bulk';
 import {remoteServices} from '@/features/remote/installed-services';
 import {settingsServices} from '@/features/settings/installed-services';
 import {logsServices} from '@/features/logs/installed-services';
@@ -265,13 +267,6 @@ export function renderConnectionRow(scope: ConnectionViewPort, c: any): any {
     const manageForwardsText: any = scope.tr("connections:actions.manage_forwards", {
         defaultValue: "管理转发"
     });
-    const favoriteText: any = c.favorite
-        ? scope.tr("connections:actions.unfavorite", {
-            defaultValue: "取消收藏"
-        })
-        : scope.tr("connections:actions.favorite", {
-            defaultValue: "收藏连接"
-        });
     const moreText: any = scope.tr("connections:actions.more", {
         defaultValue: "更多操作"
     });
@@ -323,17 +318,13 @@ export function renderConnectionRow(scope: ConnectionViewPort, c: any): any {
                     }, {
                         default: () => [connectionIcon("route")]
                     }), " ", connectionCompactToggleButton(scope, c), " ", h(TermaButton, {
-                        "class": ["icon-button connection-favorite", c.favorite ? " active" : ""].join(''), "data-action": "connection-favorite", "data-connection-id": c.id, "data-favorite": c.favorite ? 0 : 1, "title": favoriteText, "aria-label": favoriteText, "aria-pressed": c.favorite ? "true" : "false"
-                    }, {
-                        default: () => [connectionIcon("star")]
-                    }), h(TermaButton, {
                         "class": "icon-button", "data-action": "connection-menu", "data-connection-id": c.id, "title": moreText, "aria-label": moreText
                     }, {
                         default: () => [connectionIcon("ellipsis")]
                     })])])])];
 }
 export function connectionCompactToggleButton(scope: ConnectionViewPort, c: any): any {
-    const action: any = scope.connectionHasRunningForwards(c) ? "stop" : "start";
+    const action: any = c.forwards?.some(needsStop) ? "stop" : "start";
     const text: any = action === "start"
         ? scope.tr("connections:actions.start_forwards", {
             defaultValue: "启用转发"
@@ -489,9 +480,6 @@ export function renderRemoteProfileRow(scope: ConnectionViewPort, profile: any, 
     const editText: any = scope.tr("remote:actions.edit", {
         defaultValue: "编辑连接"
     });
-    const favoriteText: any = scope.tr(profile.favorite ? "remote:actions.unfavorite" : "remote:actions.favorite", {
-        defaultValue: profile.favorite ? "取消收藏" : "收藏连接"
-    });
     const moreText: any = scope.tr("remote:actions.more", {
         defaultValue: "更多操作"
     });
@@ -532,13 +520,6 @@ export function renderRemoteProfileRow(scope: ConnectionViewPort, profile: any, 
                         "class": "icon-button", "onClick": () => remoteServices.termaRemoteProfiles.editor.edit(Number(profile.id)), "title": editText, "aria-label": editText
                     }, {
                         default: () => [connectionIcon("pencil")]
-                    }), h(TermaButton, {disabled:busy,
-                        "class": ["icon-button connection-favorite", profile.favorite ? " active" : ""].join(''), "onClick": (event: MouseEvent) => {
-                            event.stopPropagation();
-                            void remoteServices.termaRemoteList.favorite(Number(profile.id),!profile.favorite).catch((error:Error)=>scope.notify(scope.localizedTermaUiPhrase(error.message),'error'));
-                        }, "title": favoriteText, "aria-label": favoriteText, "aria-pressed": profile.favorite ? "true" : "false"
-                    }, {
-                        default: () => [connectionIcon("star")]
                     }), h(TermaButton, {disabled:busy,
                         "class": "icon-button", "onClick": (event: any) => { scope.showRemoteProfileMenu(event, profile.id); }, "title": moreText, "aria-label": moreText
                     }, {
@@ -785,7 +766,7 @@ export function renderExplorerTools(scope: ConnectionViewPort): any {
     const iconAction = (action: string, glyph: string, label: string, attrs: Record<string, string> = {}) => h(TermaButton, {
         class: "icon-button", "data-action": action, title: label, "aria-label": label, ...attrs
     }, {default: () => [connectionIcon(glyph)]});
-    const quickActions = [iconAction("workspace-group-add", "folder-plus", scope.tr("common:auto.add_group"))];
+    const quickActions: VNodeChild[] = [iconAction("workspace-group-add", "folder-plus", scope.tr("common:auto.add_group"))];
     if (remote) {
         quickActions.push(
             h(RemoteQuickOpenButton, {
@@ -808,7 +789,8 @@ export function renderExplorerTools(scope: ConnectionViewPort): any {
                     class: bulk ? "icon-button active" : "icon-button", "aria-pressed": String(Boolean(bulk))
                 }),
             iconAction("static-forwards-start-all", "play", scope.tr("common:auto.start_all_forwards")),
-            iconAction("static-forwards-stop-all", "square", scope.tr("common:auto.stop_all_forwards")),
+            scope.connections.some((c: BulkConnection)=>c.forwards?.some(needsStop))
+                ? iconAction("static-forwards-stop-all", "square", scope.tr("common:auto.stop_all_forwards")) : null,
             iconAction("workspace-connection-check-all", "activity", scope.tr("connections:groups.check_all"))
         );
     }
@@ -834,6 +816,8 @@ export function connectionFormView(scope: ConnectionViewPort, editing = false): 
                 "id": "connectionForm"
             }, [h("input", {
                     "type": "hidden", "id": "conn_id"
+                }, []), h("input", {
+                    "type": "hidden", "id": "conn_autostart"
                 }, []), h("div", {
                     "class": "grid"
                 }, [h("div", {}, [h("label", {
@@ -855,7 +839,7 @@ export function connectionFormView(scope: ConnectionViewPort, editing = false): 
                         }, [scope.tr("connections:auto.ssh_host")]), h("input", {
                             "id": "conn_host", "required": true, "placeholder": "example.com"
                         }, [])])]), h("div", {
-                    "class": "grid3"
+                    "class": "grid"
                 }, [h("div", {}, [h("label", {
                             "data-i18n": "connections:auto.ssh_port"
                         }, [scope.tr("connections:auto.ssh_port")]), h("input", {
@@ -864,15 +848,7 @@ export function connectionFormView(scope: ConnectionViewPort, editing = false): 
                             "data-i18n": "connections:auto.sort"
                         }, [scope.tr("connections:auto.sort")]), h("input", {
                             "id": "conn_sort_order", "type": "number", "min": "1", "max": "2147483647", "step": "1", "defaultValue": "1"
-                        }, [])]), h("div", {}, [h("label", {
-                            "data-i18n": "connections:auto.auto_start_forwards"
-                        }, [scope.tr("connections:auto.auto_start_forwards")]), h("select", {
-                            "id": "conn_autostart"
-                        }, [h("option", {
-                                "value": "0", "data-i18n": "common:auto.no"
-                            }, [scope.tr("common:auto.no")]), h("option", {
-                                "value": "1", "data-i18n": "common:auto.yes"
-                            }, [scope.tr("common:auto.yes")])])])]), h("label", {
+                        }, [])])]), h("label", {
                     "data-i18n": "common:auto.label"
                 }, [scope.tr("common:auto.label")]), h("input", {
                     "id": "conn_tags", "data-i18n-placeholder": "connections:auto.tags_example", "placeholder": scope.tr("connections:auto.tags_example")

@@ -20,6 +20,8 @@ const {
 const PRODUCT_NAME = "Terma";
 const PRODUCT_ID = "terma";
 const APP_USER_MODEL_ID = "com.zmide.terma";
+const WINDOWS_APP_USER_MODEL_ID = app.isPackaged ? APP_USER_MODEL_ID
+  : `${APP_USER_MODEL_ID}.source.${crypto.createHash("sha256").update(path.resolve(__dirname, "..").toLowerCase()).digest("hex").slice(0, 16)}`;
 const TOAST_ACTIVATOR_CLSID = "{75F75A3C-FD87-47D7-B50D-15D5C636B26E}";
 
 let windowsDesktopNative = null;
@@ -168,8 +170,21 @@ if (displayClientMode) {
 
 function configureWindowsAppIdentity() {
   if (process.platform !== "win32") return;
-  app.setAppUserModelId(app.isPackaged ? APP_USER_MODEL_ID : process.execPath);
+  app.setAppUserModelId(WINDOWS_APP_USER_MODEL_ID);
   if (typeof app.setToastActivatorCLSID === "function") app.setToastActivatorCLSID(TOAST_ACTIVATOR_CLSID);
+}
+
+function configureWindowsWindowIdentity(window) {
+  if (process.platform !== "win32") return;
+  // Windows paths cannot contain quotes; quote both paths for source checkouts with spaces.
+  const executable = `"${process.execPath}"`;
+  window.setAppDetails({
+    appId: WINDOWS_APP_USER_MODEL_ID,
+    appIconPath: iconPath("icon.ico"),
+    appIconIndex: 0,
+    relaunchCommand: app.isPackaged ? executable : `${executable} "${path.resolve(__dirname, "..")}"`,
+    relaunchDisplayName: PRODUCT_NAME
+  });
 }
 
 function normalizeLinuxDisplaySession(value = {}) {
@@ -920,14 +935,7 @@ function createWindow(options = {}) {
       preload: path.join(__dirname, "preload.js")
     }
   });
-  if (process.platform === "win32") {
-    mainWindow.setAppDetails({
-      appId: APP_USER_MODEL_ID,
-      appIconPath: iconPath("icon.ico"),
-      appIconIndex: 0,
-      relaunchDisplayName: PRODUCT_NAME
-    });
-  }
+  configureWindowsWindowIdentity(mainWindow);
   if (options.openDesktopSettings) {
     mainWindow.webContents.once("did-finish-load", () => {
       mainWindow.webContents.executeJavaScript('openSettingsSection("settings-runtime")').catch(() => {});
@@ -1152,9 +1160,7 @@ async function createDetachedVncWindow(profileId) {
   window.once("closed", () => {
     if (detachedVncWindows.get(id) === window) detachedVncWindows.delete(id);
   });
-  if (process.platform === "win32") {
-    window.setAppDetails({appId:APP_USER_MODEL_ID,appIconPath:iconPath("icon.ico"),appIconIndex:0,relaunchDisplayName:PRODUCT_NAME});
-  }
+  configureWindowsWindowIdentity(window);
   configureAuxiliaryDesktopWindow(window);
   window.on("page-title-updated", event => {
     event.preventDefault();

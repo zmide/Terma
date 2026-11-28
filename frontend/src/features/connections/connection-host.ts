@@ -90,7 +90,6 @@ export function connectionViewHost(): ConnectionViewPort {
     captureWorkspacePane, loadAll: (...args) => sharedServices.termaWorkspaceRefresh.load(...args),
     get healthResults() { return applicationState.healthResults; }, translatedTermaPhrase,
     connectionIdentityWarningMessage, connectionFormIdentityWarning, connectionIdentityUnsafeFallback,
-    connectionHasRunningForwards: connection => (connection.forwards || []).some((forward: {status: string}) => forward.status === 'running'),
     get remoteConnectionSearch() { return remoteServices.termaRemoteList.getSearch(); },
     filteredRemoteProfiles: () => remoteServices.termaRemoteList.visible(),
     get REMOTE_PROTOCOL_META() { return remoteServices.termaRemoteProfiles.presentation.metadata; },
