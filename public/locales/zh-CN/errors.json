@@ -137,6 +137,7 @@
     "sftp_image_preview_unsupported": "该文件不是支持预览的图片格式",
     "sftp_drag_out_desktop_only": "拖出到本机只能在桌面版中使用",
     "sftp_target_conflict": "目标目录已存在同名项目：{{name}}",
+    "sftp_directory_changed": "远程目录持续变化，请稍后刷新。",
     "sftp_cross_temporary_connection_forbidden": "不能把文件跨会话复制到另一个临时连接",
     "vnc_session_home_invalid": "VNC 桌面用户主目录无效",
     "vnc_password_file_invalid": "VNC 密码文件路径无效",

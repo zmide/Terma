@@ -459,7 +459,7 @@ check("Windows source and packaged windows keep distinct branded identities and 
       : `com.zmide.terma.source.${require("node:crypto").createHash("sha256").update(root.toLowerCase()).digest("hex").slice(0,16)}`;
     assert.equal(state.appUserModelIds.at(-1), appId);
     assert.equal(window.appDetails.appId, appId);
-    assert.equal(window.appDetails.appIconPath, path.join(root, "desktop", "assets", "icon.ico"));
+    assert.equal(window.appDetails.appIconPath, isPackaged ? state.execPath : path.join(root, "desktop", "assets", "icon.ico"));
     assert.equal(window.appDetails.appIconIndex, 0);
     assert.equal(window.appDetails.relaunchDisplayName, "Terma");
     assert.equal(window.appDetails.relaunchCommand, `"${state.execPath}"${isPackaged ? "" : ` "${root}"`}`);
@@ -482,7 +482,7 @@ check("Windows source and packaged windows keep distinct branded identities and 
     const details = state.windows[0].appDetails;
     const valid = file === portableExecutable;
     assert.equal(details.relaunchCommand, `"${valid ? portableExecutable : state.execPath}"`);
-    assert.equal(details.appIconPath, valid ? portableExecutable : path.join(root, "desktop", "assets", "icon.ico"));
+    assert.equal(details.appIconPath, valid ? portableExecutable : state.execPath);
   }
 });
 
@@ -539,7 +539,7 @@ check("Packaged startup window waits for rendered content before becoming visibl
   assert.ok(window);
   assert.equal(window.options.show, false);
   assert.equal(window.options.title, "Terma");
-  assert.equal(window.options.skipTaskbar, true);
+  assert.equal(window.options.skipTaskbar, false);
   assert.equal(window.visible, false);
   assert.equal(window.showCount, 0);
   assert.match(window.loadedUrl, /^data:text\/html/);

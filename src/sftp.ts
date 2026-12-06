@@ -1,5 +1,6 @@
 const { randomBytes } = require("node:crypto");
 const path = require("node:path");
+const { publicError } = require("./public-error");
 const { buildRemotePosixCommand, prepareRemotePosixInput } = require("./remote-posix");
 const { getSftpConnection, readSftpDirectory, spawnSftpSessionCommand, openSftpChannel } = require("./sftp-session");
 const { renameSftpEntry } = require("./services/sftp-rename-service");
@@ -22,6 +23,7 @@ const MAX_DIRECTORY_PAGE_SIZE = 200;
 const DIRECTORY_CACHE_TTL_MS = 2 * 60 * 1000;
 const DIRECTORY_CACHE_MAX_SNAPSHOTS = 24;
 const DIRECTORY_CACHE_MAX_ENTRIES = 100000;
+const DIRECTORY_SNAPSHOT_MAX_RETRIES = 2;
 const MAX_RECURSIVE_SEARCH_ENTRIES = 20000;
 const DETAILED_DIRECTORY_ENTRY_LIMIT = 5000;
 const LARGE_DIRECTORY_METADATA_TIMEOUT_MS = 5 * 60 * 1000;
@@ -226,9 +228,10 @@ function invalidateRemoteDirectoryCache(connectionId) {
   for (const key of [...directoryAliases.keys()]) {
     if (key.startsWith(prefix)) directoryAliases.delete(key);
   }
-  for (const [key, request] of [...directorySnapshotRequests.entries()]) {
+  for (const key of [...directorySnapshotRequests.keys()]) {
     if (!key.startsWith(prefix)) continue;
-    request.cancel?.();
+    // Keep active waiters alive. An invalidated reader will join a fresh
+    // snapshot instead of returning stale entries or failing the mutation.
     directorySnapshotRequests.delete(key);
   }
 }
@@ -627,31 +630,48 @@ function awaitDirectorySnapshotRequest(request, signal = null) {
 }
 
 async function loadDirectorySnapshot(connectionId, remotePath, recursive, refresh, directoryReader = null, signal = null) {
+  if (signal?.aborted) throw Object.assign(new Error("SFTP directory request aborted"), {name:"AbortError"});
   if (!refresh) {
     const cached = cachedDirectorySnapshot(connectionId, remotePath, recursive);
     if (cached) return cached;
   }
   const requestKey = directoryCacheKey(connectionId, remotePath, recursive);
+  const reader = directoryReader || (recursive ? enumerateRemoteTree : enumerateRemoteDirNative);
   let request = directorySnapshotRequests.get(requestKey);
+  if (request?.controller?.signal.aborted || request?.reader !== reader) request = null;
   if (!request) {
-    const cacheVersion = Number(directoryCacheVersions.get(Number(connectionId)) || 0);
-    const reader = directoryReader || (recursive ? enumerateRemoteTree : enumerateRemoteDirNative);
     const controller = typeof AbortController === "function" ? new AbortController() : null;
     const readerSignal = controller?.signal || null;
     request = {
+      reader,
       controller,
       waiters:new Set(),
       done:false,
       cancel:() => controller?.abort()
     };
-    request.promise = Promise.resolve().then(() => reader(connectionId, remotePath, readerSignal))
-      .then((result) => {
+    request.promise = Promise.resolve().then(async () => {
+      for (let attempt = 0; ; attempt += 1) {
+        const cacheVersion = Number(directoryCacheVersions.get(Number(connectionId)) || 0);
+        const result = await reader(connectionId, remotePath, readerSignal);
+        if (readerSignal?.aborted) throw Object.assign(new Error("SFTP directory request aborted"), {name:"AbortError"});
+        if (Number(directoryCacheVersions.get(Number(connectionId)) || 0) !== cacheVersion) {
+          const cached = cachedDirectorySnapshot(connectionId, remotePath, recursive);
+          if (cached) return cached;
+          if (attempt >= DIRECTORY_SNAPSHOT_MAX_RETRIES) {
+            throw publicError("SFTP_DIRECTORY_CHANGED", "远程目录持续变化，请稍后刷新。", null, 409);
+          }
+          // Retry with the same reader. Joining a native replacement here
+          // would discard an already selected shell compatibility fallback.
+          if (!directorySnapshotRequests.has(requestKey)) directorySnapshotRequests.set(requestKey, request);
+          continue;
+        }
         const snapshot = {...result, expires_at:Date.now() + DIRECTORY_CACHE_TTL_MS};
-        if (Number(directoryCacheVersions.get(Number(connectionId)) || 0) === cacheVersion) {
+        if (directorySnapshotRequests.get(requestKey) === request) {
           cacheDirectorySnapshot(connectionId, remotePath, snapshot, recursive);
         }
         return snapshot;
-      })
+      }
+    })
       .finally(() => {
         request.done = true;
         if (directorySnapshotRequests.get(requestKey) === request) directorySnapshotRequests.delete(requestKey);
@@ -673,7 +693,9 @@ async function listRemoteDir(connectionId, remotePath = ".", options: any = {}) 
   try {
     snapshot = await loadDirectorySnapshot(connectionId, remotePath, recursive, normalized.refresh, null, abortSignal);
   } catch (nativeError) {
-    if (recursive || nativeError?.name === "AbortError") throw normalizeRemoteDirectoryReadError(nativeError, remotePath);
+    if (recursive || nativeError?.name === "AbortError" || nativeError?.code === "SFTP_DIRECTORY_CHANGED") {
+      throw normalizeRemoteDirectoryReadError(nativeError, remotePath);
+    }
     // Keep the shell implementation as a compatibility path for servers that
     // reject SFTP READDIR or expose an unusual filename encoding.
     try {

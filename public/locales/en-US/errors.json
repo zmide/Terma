@@ -137,6 +137,7 @@
     "sftp_image_preview_unsupported": "This file is not a supported image format for preview.",
     "sftp_drag_out_desktop_only": "Dragging remote files to the local computer is only available in the desktop app.",
     "sftp_target_conflict": "The target directory already contains an item named {{name}}.",
+    "sftp_directory_changed": "The directory keeps changing. Refresh it again shortly.",
     "sftp_cross_temporary_connection_forbidden": "Files cannot be copied across sessions to a different temporary connection.",
     "vnc_session_home_invalid": "The VNC desktop user's home directory is invalid.",
     "vnc_password_file_invalid": "The VNC password file path is invalid.",

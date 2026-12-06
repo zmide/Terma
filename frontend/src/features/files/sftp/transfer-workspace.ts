@@ -3,13 +3,14 @@ import {settingsServices} from '@/features/settings/installed-services';
 import {chooseModal,confirmModal} from '@/shared/workspace-prompts';
 import {beginUiAction,endUiAction} from '@/shared/ui-action-service';
 import {isMobileLayout} from '@/shared/browser-ui';
+import {createProgressToast} from '@/features/efficiency/notification-actions';
 import { createFileConflictPrompts } from '@/features/files/file-conflict-prompts';
 import type { WorkspaceTab } from '@/features/workspace/workspace-tab-runtime';
 import type { WorkspaceRequestOptions } from '@/shared/api/workspace-request';
 import type { chooseModal as chooseModalAlias, confirmModal as confirmModalAlias } from '@/shared/workspace-prompts';
 import { sftpArchiveName } from './file-operations-workspace';
 import { createSftpDownloadService, type SftpDownloadPort } from './sftp-download-service';
-import { createSftpUploadService, sendSftpUpload, updateSftpUploadReceiveProgress } from './sftp-upload-service';
+import { createSftpUploadService, sendSftpUpload, updateSftpUploadReceiveProgress, type SftpUploadPreparation } from './sftp-upload-service';
 import type { TaskRecord } from './sftp-task-model';
 import type { SftpTabRuntime } from './tab-runtime';
 import { createSftpTransferController } from './transfer-controller';
@@ -34,6 +35,27 @@ export function createSftpTransferWorkspace({ tabs, runtimes, view, api, text, n
   const conflicts = createFileConflictPrompts({ text, choose: async (...args) => await chooseModal(...args) ?? '' });
   const downloads = createSftpDownloadService();
   const uploads = createSftpUploadService();
+  function prepareUpload(): SftpUploadPreparation {
+    let stage: 'collecting' | Parameters<SftpUploadPreparation['update']>[0] = 'collecting', completed = 0, total = 0, closed = false;
+    const message = () => ({ title: text('sftp:transfer.upload_preparing'), detail:
+      stage === 'collecting' ? text('sftp:transfer.upload_collecting') :
+      stage === 'checking' ? text('sftp:transfer.upload_checking', { total }) :
+      stage === 'choosing' ? text('sftp:transfer.choose_upload_behavior') :
+      stage === 'directories' ? text('sftp:transfer.upload_directories') :
+      text('sftp:transfer.upload_queueing', { completed, total }) });
+    const toast = createProgressToast({ ...message(), icon: 'upload' });
+    const paint = () => { if (!closed) toast.update(message()); };
+    window.addEventListener('terma:language-changed', paint);
+    return {
+      update(next, count, size) { stage = next; completed = count; total = size; paint(); },
+      complete() {
+        if (closed) return;
+        closed = true;
+        window.removeEventListener('terma:language-changed', paint);
+        toast.complete();
+      }
+    };
+  }
   const firstDownload = createSftpDownloadNotice();
   const refreshJobs = () => filesServices.termaSftpTaskWorkspace.runtime.refresh();
   const start = () => filesServices.termaSftpTransferLifecycle.polling.start();
@@ -77,14 +99,14 @@ export function createSftpTransferWorkspace({ tabs, runtimes, view, api, text, n
     input: key => { const node = view.element('sftpUpload', key); return node instanceof HTMLInputElement ? node : null; },
     downloadPort, readSettings: () => api('/api/sftp/download-settings'), downloads, uploads,
     uploadPort: () => ({ api, choose: conflicts.upload, upload: (...args) => transport.send(...args), track, jobs,
-      refresh: refreshJobs, start, failed: () => new Error(text('sftp:transfer.upload_failed')) }),
+      refresh: refreshJobs, start, prepare: prepareUpload, failed: () => new Error(text('sftp:transfer.upload_failed')) }),
     concurrency: () => Number(settingsServices.termaRuntimeSettingsModel.snapshot?.saved?.sftp_upload_concurrency || 3), directories,
     refreshDirectory: key => filesServices.termaSftpFileActions.refresh(key), choose: (...args) => chooseModal(...args),
     archive: async options => await filesServices.termaSftpEntryActions.archive(options) ?? null,
     archiveName: sftpArchiveName, desktopSend: () => filesServices.termaFileTransferRuntime?.desktop,
     jobs, track, pendingDownloads, begin: (...args) => beginUiAction(...args), end: (...args) => endUiAction(...args), tr: text, notify
   });
-  return { controller, conflicts, target, directories, transport };
+  return { controller, conflicts, target, directories, transport, prepareUpload };
 }
 
 

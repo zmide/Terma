@@ -3,6 +3,10 @@ type Job = Partial<TaskRecord>;
 type FileItem = { file: File; relativePath?: string };
 type UploadItem = FileItem & { relativePath: string; filename: string; directory: string };
 type Request = { method: string; body?: string };
+export interface SftpUploadPreparation {
+  update(stage: 'checking' | 'choosing' | 'directories' | 'queueing', completed: number, total: number): void;
+  complete(): void;
+}
 export interface SftpUploadPort {
   key: string; connectionId: number; directory: string; concurrency: number;
   isCurrent(): boolean;
@@ -16,6 +20,7 @@ export interface SftpUploadPort {
   start(): void;
   clear(): void;
   failed(): Error;
+  prepare(): SftpUploadPreparation;
 }
 const validPath = (path: string) => path.length > 0 && !path.includes('\0');
 const join = (root: string, relative: string) => {
@@ -28,7 +33,7 @@ export function normalizeSftpUploadPath(value: string, fallback = 'upload') {
 }
 export function createSftpUploadService() {
   const pending = new Set<string>();
-  async function submit(port: SftpUploadPort, input: FileItem[], options: { directories?: string[]; private?: boolean; conflict?: string } = {}) {
+  async function submit(port: SftpUploadPort, input: FileItem[], options: { directories?: string[]; private?: boolean; conflict?: string; preparation?: SftpUploadPreparation } = {}) {
     const files = input.filter(item => item?.file).map(item => {
       const relativePath = normalizeSftpUploadPath(item.relativePath || item.file.webkitRelativePath || item.file.name, item.file.name);
       const parts = relativePath.split('/');
@@ -43,12 +48,15 @@ export function createSftpUploadService() {
     pending.add(key);
     const uploads: { item: UploadItem; started: Job }[] = [];
     let sending = false;
+    const preparation = options.preparation || port.prepare();
     const cancelCreated = () => Promise.allSettled(uploads.map(({ started }) => port.api(`/api/sftp/jobs/${encodeURIComponent(started.id || '')}/cancel`, { method: 'POST' })));
     try {
       if (!files.length) {
+        preparation.update('directories', 0, 0);
         await port.directories(files, directories);
         return port.isCurrent();
       }
+      preparation.update('checking', 0, files.length);
       const groups = new Map<string, UploadItem[]>();
       for (const item of files) groups.set(item.directory, [...(groups.get(item.directory) || []), item]);
       const collisions: { name?: string; filename?: string }[] = [];
@@ -58,21 +66,26 @@ export function createSftpUploadService() {
         for (const item of plan.items || []) if (item.exists) collisions.push(item);
       }
       if (!port.isCurrent()) return false;
+      if (collisions.length && !options.conflict) preparation.update('choosing', 0, files.length);
       const conflict = options.conflict || await port.choose(collisions);
       if (!port.isCurrent() || !['error', 'overwrite', 'rename'].includes(String(conflict))) return false;
+      preparation.update('directories', 0, files.length);
       await port.directories(files, directories);
       if (!port.isCurrent()) return false;
+      preparation.update('queueing', 0, files.length);
       for (const item of files) {
         if (!port.isCurrent()) { await cancelCreated(); return false; }
         const started = await port.api(`/api/connections/${port.connectionId}/sftp/upload-job`, { method: 'POST', body: JSON.stringify({ path: item.directory, filename: item.filename, conflict, size: item.file.size, private: options.private === true }) });
         if (!started.id) throw port.failed();
         uploads.push({ item, started });
         port.track(started);
+        preparation.update('queueing', uploads.length, files.length);
       }
       if (!port.isCurrent()) { await cancelCreated(); return false; }
       await port.refresh();
       if (!port.isCurrent()) { await cancelCreated(); return false; }
       port.start();
+      preparation.complete();
       sending = true;
       let next = 0;
       const errors: unknown[] = [];
@@ -98,6 +111,7 @@ export function createSftpUploadService() {
       if (!sending) await cancelCreated();
       throw error;
     } finally {
+      preparation.complete();
       pending.delete(key);
       port.clear();
       await port.refresh();

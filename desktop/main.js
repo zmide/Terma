@@ -182,11 +182,50 @@ function configureWindowsWindowIdentity(window) {
   const executable = `"${portableExecutable || process.execPath}"`;
   window.setAppDetails({
     appId: WINDOWS_APP_USER_MODEL_ID,
-    appIconPath: portableExecutable || iconPath("icon.ico"),
+    appIconPath: portableExecutable || (app.isPackaged ? process.execPath : iconPath("icon.ico")),
     appIconIndex: 0,
     relaunchCommand: app.isPackaged ? executable : `${executable} "${path.resolve(__dirname, "..")}"`,
     relaunchDisplayName: PRODUCT_NAME
   });
+}
+
+function configureWindowsShortcutIdentity() {
+  if (process.platform !== "win32" || isWindowsPortable()) return;
+  const shortcutPath = path.join(
+    app.getPath("appData"), "Microsoft", "Windows", "Start Menu", "Programs",
+    app.isPackaged ? `${PRODUCT_NAME}.lnk` : "Electron.lnk"
+  );
+  try {
+    const exists = fs.existsSync(shortcutPath);
+    let existing;
+    if (exists) {
+      if (!fs.lstatSync(shortcutPath).isFile()) return;
+      existing = shell.readShortcutLink(shortcutPath);
+      if (path.resolve(existing.target).toLowerCase() !== path.resolve(process.execPath).toLowerCase()
+        || existing.appUserModelId !== WINDOWS_APP_USER_MODEL_ID) return;
+    } else if (app.isPackaged) {
+      // Installed shortcuts belong to the installer; portable launches must
+      // never register the temporary extraction directory in the Start Menu.
+      return;
+    }
+    // Electron registers a notification shortcut from its executable's product
+    // name. Give that same shortcut our icon before Windows groups the window.
+    // Keep its expected target/cwd/CLSID so notification registration preserves it.
+    fs.mkdirSync(path.dirname(shortcutPath), {recursive:true});
+    const written = shell.writeShortcutLink(shortcutPath, exists ? "update" : "create", {
+      target:process.execPath,
+      cwd:path.dirname(process.execPath),
+      args:app.isPackaged ? existing.args : `"${path.resolve(__dirname, "..")}"`,
+      description:PRODUCT_NAME,
+      icon:app.isPackaged ? process.execPath : iconPath("icon.ico"),
+      iconIndex:0,
+      appUserModelId:WINDOWS_APP_USER_MODEL_ID,
+      toastActivatorClsid:TOAST_ACTIVATOR_CLSID
+    });
+    if (!written) throw new Error("Windows could not write the application shortcut");
+  } catch (error) {
+    console.warn(`Windows shortcut branding could not be updated: ${error.message}`);
+  }
 }
 
 function normalizeLinuxDisplaySession(value = {}) {
@@ -863,6 +902,13 @@ function createStartupWindow(settings = readSettings()) {
   const language = normalizeDesktopNotificationLanguage(settings.interfaceLanguage || desktopInterfaceLanguage);
   const startupTitle = desktopNotificationText(language, `${PRODUCT_NAME} 正在启动`, `${PRODUCT_NAME} is starting`);
   const startupMessage = desktopNotificationText(language, "正在准备服务与工作区...", "Preparing services and workspace...");
+  let startupIconUrl;
+  try {
+    startupIconUrl = `data:image/png;base64,${fs.readFileSync(iconPath("icon.png")).toString("base64")}`;
+  } catch (error) {
+    console.warn(`Startup icon could not load: ${error.message}`);
+    return null;
+  }
   const window = startupWindow = new BrowserWindow({
     width:360,
     height:156,
@@ -874,16 +920,18 @@ function createStartupWindow(settings = readSettings()) {
     resizable:false,
     show:false,
     alwaysOnTop:true,
-    // The splash is transient UI. Keep it out of the Windows taskbar so its
-    // progress text cannot become the grouped application title.
-    skipTaskbar:true,
+    // Keep the splash in the same Windows taskbar group as the main window.
+    // The explicit product title and app details prevent the progress text
+    // from becoming a second, unbranded taskbar entry.
+    skipTaskbar:false,
     center:true,
     title:PRODUCT_NAME,
     icon:iconPath(),
     backgroundColor:nativeTheme.shouldUseDarkColors ? "#17202a" : "#f4f6f8",
     webPreferences:{contextIsolation:true, nodeIntegration:false, backgroundThrottling:false}
   });
-  const html = `<!doctype html><meta charset="utf-8"><title>${PRODUCT_NAME}</title><style>html,body{width:100%;height:100%;margin:0}body{box-sizing:border-box;display:grid;grid-template-columns:48px minmax(0,1fr);align-items:center;gap:16px;padding:28px 30px;color:#18212b;background:#f4f6f8;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}.mark{width:44px;height:44px;display:grid;place-items:center;border-radius:8px;color:#fff;background:#111827;font-size:20px;font-weight:700}.copy{min-width:0;display:grid;gap:7px}.copy strong,.copy span{min-width:0;overflow-wrap:anywhere}.copy strong{font-size:18px;line-height:1.2;letter-spacing:0}.copy span{color:#5f6b78;font-size:12px;line-height:1.35;letter-spacing:0}.line{height:3px;overflow:hidden;border-radius:2px;background:#d8dee6}.line i{display:block;width:42%;height:100%;background:#16825f;animation:load 1.1s ease-in-out infinite}@keyframes load{from{transform:translateX(-110%)}to{transform:translateX(250%)}}@media(prefers-color-scheme:dark){body{color:#eef2f6;background:#17202a}.mark{background:#0b1016}.copy span{color:#a6b0bb}.line{background:#34404c}}</style><div class="mark">T</div><div class="copy"><strong>${startupTitle}</strong><span>${startupMessage}</span><div class="line"><i></i></div></div>`;
+  configureWindowsWindowIdentity(window);
+  const html = `<!doctype html><meta charset="utf-8"><title>${PRODUCT_NAME}</title><style>html,body{width:100%;height:100%;margin:0}body{box-sizing:border-box;display:grid;grid-template-columns:48px minmax(0,1fr);align-items:center;gap:16px;padding:28px 30px;color:#18212b;background:#f4f6f8;font-family:system-ui,-apple-system,"Segoe UI",sans-serif}.mark{width:44px;height:44px;display:block;object-fit:contain}.copy{min-width:0;display:grid;gap:7px}.copy strong,.copy span{min-width:0;overflow-wrap:anywhere}.copy strong{font-size:18px;line-height:1.2;letter-spacing:0}.copy span{color:#5f6b78;font-size:12px;line-height:1.35;letter-spacing:0}.line{height:3px;overflow:hidden;border-radius:2px;background:#d8dee6}.line i{display:block;width:42%;height:100%;background:#16825f;animation:load 1.1s ease-in-out infinite}@keyframes load{from{transform:translateX(-110%)}to{transform:translateX(250%)}}@media(prefers-color-scheme:dark){body{color:#eef2f6;background:#17202a}.copy span{color:#a6b0bb}.line{background:#34404c}}</style><img class="mark" src="${startupIconUrl}" alt="Terma" width="44" height="44" decoding="sync"><div class="copy"><strong>${startupTitle}</strong><span>${startupMessage}</span><div class="line"><i></i></div></div>`;
   startupWindowReady = new Promise(resolve => {
     // Do not let a failed splash renderer prevent the actual application from starting.
     let finished = false;
@@ -3070,6 +3118,7 @@ app.whenReady().then(async () => {
     return;
   }
   configureWindowsAppIdentity();
+  configureWindowsShortcutIdentity();
   initializeDesktopSettingsFile();
   createStartupWindow(readSettings());
   let firstRun = false;
