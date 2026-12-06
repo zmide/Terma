@@ -189,6 +189,45 @@ function configureWindowsWindowIdentity(window) {
   });
 }
 
+function configureWindowsShortcutIdentity() {
+  if (process.platform !== "win32" || isWindowsPortable()) return;
+  const shortcutPath = path.join(
+    app.getPath("appData"), "Microsoft", "Windows", "Start Menu", "Programs",
+    app.isPackaged ? `${PRODUCT_NAME}.lnk` : "Electron.lnk"
+  );
+  try {
+    const exists = fs.existsSync(shortcutPath);
+    let existing;
+    if (exists) {
+      if (!fs.lstatSync(shortcutPath).isFile()) return;
+      existing = shell.readShortcutLink(shortcutPath);
+      if (path.resolve(existing.target).toLowerCase() !== path.resolve(process.execPath).toLowerCase()
+        || existing.appUserModelId !== WINDOWS_APP_USER_MODEL_ID) return;
+    } else if (app.isPackaged) {
+      // Installed shortcuts belong to the installer; portable launches must
+      // never register the temporary extraction directory in the Start Menu.
+      return;
+    }
+    // Electron registers a notification shortcut from its executable's product
+    // name. Give that same shortcut our icon before Windows groups the window.
+    // Keep its expected target/cwd/CLSID so notification registration preserves it.
+    fs.mkdirSync(path.dirname(shortcutPath), {recursive:true});
+    const written = shell.writeShortcutLink(shortcutPath, exists ? "update" : "create", {
+      target:process.execPath,
+      cwd:path.dirname(process.execPath),
+      args:app.isPackaged ? existing.args : `"${path.resolve(__dirname, "..")}"`,
+      description:PRODUCT_NAME,
+      icon:iconPath("icon.ico"),
+      iconIndex:0,
+      appUserModelId:WINDOWS_APP_USER_MODEL_ID,
+      toastActivatorClsid:TOAST_ACTIVATOR_CLSID
+    });
+    if (!written) throw new Error("Windows could not write the application shortcut");
+  } catch (error) {
+    console.warn(`Windows shortcut branding could not be updated: ${error.message}`);
+  }
+}
+
 function normalizeLinuxDisplaySession(value = {}) {
   const session = {};
   for (const key of LINUX_DISPLAY_SESSION_KEYS) {
@@ -3079,6 +3118,7 @@ app.whenReady().then(async () => {
     return;
   }
   configureWindowsAppIdentity();
+  configureWindowsShortcutIdentity();
   initializeDesktopSettingsFile();
   createStartupWindow(readSettings());
   let firstRun = false;
