@@ -66,7 +66,7 @@ The original MIT license texts for Vue, i18next, Tile UI and the Kumo theme are 
 ## node-x11 (npm package: x11)
 
 - Project: https://github.com/sidorares/node-x11
-- Version: 4.3.1
+- Version: 4.4.0
 - License: MIT License
 - Use: X11 selection protocol client for PNG clipboard bridging
 - Copyright: Copyright (c) 2011-2012 Andrey Sidorov
@@ -82,7 +82,7 @@ The original MIT license texts for Vue, i18next, Tile UI and the Kumo theme are 
 ## Lucide
 
 - Project: https://github.com/lucide-icons/lucide
-- Version: 1.61.0
+- Version: 1.81.0
 - License: ISC License; selected icons derived from Feather are under the MIT License
 - Use: interface icons
 - Copyright: Copyright (c) 2026 Lucide Icons and Contributors; Feather-derived icons Copyright (c) 2013-present Cole Bemis
@@ -147,7 +147,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 ## svg2pdf.js
 
 - Project: https://github.com/yWorks/svg2pdf.js
-- Version: 2.8.1
+- Version: 2.9.0
 - License: MIT License
 - Use: vector SVG-to-PDF conversion in the browser
 
