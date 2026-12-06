@@ -988,7 +988,7 @@ async function main() {
       && about.third_party_components.length >= 13
       && about.third_party_components.every(item => item?.name && item?.version && item?.license && /^https:\/\//.test(String(item?.project_url || "")))
       && about.third_party_components.some(item => item.name === "jsdiff" && item.version === "9.0.0" && item.license === "BSD-3-Clause")
-      && about.third_party_components.some(item => item.name === "node-x11" && item.version === "4.3.1" && item.license === "MIT")
+      && about.third_party_components.some(item => item.name === "node-x11" && item.version === "4.4.0" && item.license === "MIT")
       && about.third_party_components.some(item => item.name === "jsPDF" && item.version === "4.2.1" && item.license === "MIT")
       && about.third_party_components.some(item => item.name === "DOMPurify" && item.version === "3.5.0" && item.license === "MPL-2.0 OR Apache-2.0")
       && about.third_party_components.some(item => item.name === "basic-ftp" && item.version === "6.2.6" && item.license === "MIT")

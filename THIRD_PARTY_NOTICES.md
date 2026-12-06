@@ -66,7 +66,7 @@ The original MIT license texts for Vue, i18next, Tile UI and the Kumo theme are 
 ## node-x11 (npm package: x11)
 
 - Project: https://github.com/sidorares/node-x11
-- Version: 4.3.1
+- Version: 4.4.0
 - License: MIT License
 - Use: X11 selection protocol client for PNG clipboard bridging
 - Copyright: Copyright (c) 2011-2012 Andrey Sidorov
