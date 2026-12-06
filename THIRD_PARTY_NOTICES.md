@@ -147,7 +147,7 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 ## svg2pdf.js
 
 - Project: https://github.com/yWorks/svg2pdf.js
-- Version: 2.8.1
+- Version: 2.9.0
 - License: MIT License
 - Use: vector SVG-to-PDF conversion in the browser
 
