@@ -182,7 +182,7 @@ function configureWindowsWindowIdentity(window) {
   const executable = `"${portableExecutable || process.execPath}"`;
   window.setAppDetails({
     appId: WINDOWS_APP_USER_MODEL_ID,
-    appIconPath: portableExecutable || iconPath("icon.ico"),
+    appIconPath: portableExecutable || (app.isPackaged ? process.execPath : iconPath("icon.ico")),
     appIconIndex: 0,
     relaunchCommand: app.isPackaged ? executable : `${executable} "${path.resolve(__dirname, "..")}"`,
     relaunchDisplayName: PRODUCT_NAME
@@ -217,7 +217,7 @@ function configureWindowsShortcutIdentity() {
       cwd:path.dirname(process.execPath),
       args:app.isPackaged ? existing.args : `"${path.resolve(__dirname, "..")}"`,
       description:PRODUCT_NAME,
-      icon:iconPath("icon.ico"),
+      icon:app.isPackaged ? process.execPath : iconPath("icon.ico"),
       iconIndex:0,
       appUserModelId:WINDOWS_APP_USER_MODEL_ID,
       toastActivatorClsid:TOAST_ACTIVATOR_CLSID
