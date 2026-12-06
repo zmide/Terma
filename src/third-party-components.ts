@@ -15,7 +15,7 @@ const THIRD_PARTY_COMPONENTS:ThirdPartyComponent[] = [
   {name:"jsdiff", version:"9.0.0", license:"BSD-3-Clause", project_url:"https://github.com/kpdecker/jsdiff", use:"sftp_diff"},
   {name:"jsPDF", version:"4.2.1", license:"MIT", project_url:"https://github.com/parallax/jsPDF", use:"browser_pdf_generation"},
   {name:"DOMPurify", version:"3.5.0", license:"MPL-2.0 OR Apache-2.0", project_url:"https://github.com/cure53/DOMPurify", use:"html_sanitization"},
-  {name:"svg2pdf.js", version:"2.8.1", license:"MIT", project_url:"https://github.com/yWorks/svg2pdf.js", use:"svg_vector_pdf_export"},
+  {name:"svg2pdf.js", version:"2.9.0", license:"MIT", project_url:"https://github.com/yWorks/svg2pdf.js", use:"svg_vector_pdf_export"},
   {name:"Noto Sans SC", version:"2.004", license:"OFL-1.1", project_url:"https://github.com/notofonts/noto-cjk", use:"svg_pdf_cjk_font"},
   {name:"noVNC", version:"1.7.0", license:"MPL-2.0", project_url:"https://github.com/novnc/noVNC", use:"builtin_vnc"},
   {name:"TigerVNC Viewer", version:"1.16.2", license:"GPL-2.0-or-later", project_url:"https://github.com/TigerVNC/tigervnc", use:"bundled_vnc_client"},
