@@ -992,7 +992,7 @@ async function main() {
       && about.third_party_components.some(item => item.name === "jsPDF" && item.version === "4.2.1" && item.license === "MIT")
       && about.third_party_components.some(item => item.name === "DOMPurify" && item.version === "3.5.0" && item.license === "MPL-2.0 OR Apache-2.0")
       && about.third_party_components.some(item => item.name === "basic-ftp" && item.version === "6.2.6" && item.license === "MIT")
-      && about.third_party_components.some(item => item.name === "svg2pdf.js" && item.version === "2.8.1" && item.license === "MIT")
+      && about.third_party_components.some(item => item.name === "svg2pdf.js" && item.version === "2.9.0" && item.license === "MIT")
       && about.third_party_notices_available === true,
     Array.isArray(about?.third_party_components) ? `${about.third_party_components.length} 项组件` : "无组件清单"
   );
