@@ -16,7 +16,7 @@ const node24Pins = new Map([
   ["actions/setup-node", "949feb2413d6458794dcd2491c4babbbce0c15c1"],
   ["actions/upload-artifact", "cf430e030ddbb5b0abf93d22962f4752f3646cd9"],
   ["actions/download-artifact", "9000827ccba6bdab643e8b6fd33ac0654aef8333"],
-  ["softprops/action-gh-release", "3d0d9888cb7fd7b750713d6e236d1fcb99157228"]
+  ["softprops/action-gh-release", "8a0cd651e5b2365bd640854a3fa5dfc70e4875f3"]
 ]);
 const seenNode24Actions = new Set();
 for (const name of fs.readdirSync(workflowDirectory).filter(item => /\.ya?ml$/i.test(item))) {
