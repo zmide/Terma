@@ -539,7 +539,7 @@ check("Packaged startup window waits for rendered content before becoming visibl
   assert.ok(window);
   assert.equal(window.options.show, false);
   assert.equal(window.options.title, "Terma");
-  assert.equal(window.options.skipTaskbar, true);
+  assert.equal(window.options.skipTaskbar, false);
   assert.equal(window.visible, false);
   assert.equal(window.showCount, 0);
   assert.match(window.loadedUrl, /^data:text\/html/);

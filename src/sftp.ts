@@ -226,9 +226,11 @@ function invalidateRemoteDirectoryCache(connectionId) {
   for (const key of [...directoryAliases.keys()]) {
     if (key.startsWith(prefix)) directoryAliases.delete(key);
   }
-  for (const [key, request] of [...directorySnapshotRequests.entries()]) {
+  for (const key of [...directorySnapshotRequests.keys()]) {
     if (!key.startsWith(prefix)) continue;
-    request.cancel?.();
+    // Mutations invalidate cached results, not active readers. Let current
+    // waiters finish; the version check prevents stale results being cached.
+    // A reader is still cancelled when its last browser waiter aborts.
     directorySnapshotRequests.delete(key);
   }
 }
@@ -633,6 +635,7 @@ async function loadDirectorySnapshot(connectionId, remotePath, recursive, refres
   }
   const requestKey = directoryCacheKey(connectionId, remotePath, recursive);
   let request = directorySnapshotRequests.get(requestKey);
+  if (request?.controller?.signal.aborted) request = null;
   if (!request) {
     const cacheVersion = Number(directoryCacheVersions.get(Number(connectionId)) || 0);
     const reader = directoryReader || (recursive ? enumerateRemoteTree : enumerateRemoteDirNative);

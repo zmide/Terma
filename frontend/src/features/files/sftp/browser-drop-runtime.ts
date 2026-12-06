@@ -2,6 +2,7 @@ import {hasInternalPayload, transferTypes} from './drag-payload';
 import type {BrowserDrag, DragTab, FileDragEvent} from './browser-drag-runtime';
 import type {LocalDragPayload} from '../local-drag';
 import type {DroppedFile} from './dropped-files';
+import type {SftpUploadPreparation} from './sftp-upload-service';
 interface DropOptions {tabKey:string;keepHint?:boolean;title?:string|(()=>string);path?:string}
 interface Port {
   internal():BrowserDrag|null;handoff():BrowserDrag|null;requests():Iterable<BrowserDrag>;nativeActive(value:BrowserDrag):boolean;
@@ -17,7 +18,8 @@ interface Port {
   copy(payload:BrowserDrag,tab:DragTab):Promise<unknown>;finish(payload:BrowserDrag):void;
   current(key:string,id:number,path:string):()=>boolean;
   collect(data:DataTransfer):Promise<DroppedFile[]>;
-  upload(files:DroppedFile[],id:number,path:string,options:{tabKey:string;isCurrent:()=>boolean}):Promise<unknown>;
+  prepare():SftpUploadPreparation;
+  upload(files:DroppedFile[],id:number,path:string,options:{tabKey:string;isCurrent:()=>boolean;preparation:SftpUploadPreparation}):Promise<unknown>;
 }
 /** Routes local, remote and external drops without using the focused tab as the destination. */
 export function createBrowserDropRuntime(port:Port){
@@ -63,11 +65,14 @@ export function createBrowserDropRuntime(port:Port){
     if(drag){event.preventDefault();event.stopPropagation?.();const target=port.target(drag,key);port.cancelLeave();port.depth(0);port.external(false,{tabKey:key});if(target)await port.copy(drag,target);else port.finish(drag);return;}
     if(suppress(event,key)||!event.dataTransfer||!hasFiles(event.dataTransfer))return;
     event.preventDefault();port.cancelLeave();port.depth(0);port.external(false,{tabKey:key});
+    let preparation:SftpUploadPreparation|undefined;
     try{
       const tab=port.tab(key);if(tab?.kind!=='sftp')return;const id=Number(tab.id),path=port.path(tab),current=port.current(key,id,path);
+      if(!current())return;preparation=port.prepare();
       const files=await port.collect(event.dataTransfer);if(!current())return;if(!files.length)throw new Error(port.text('sftp:transfer.no_upload_files'));
-      await port.upload(files,id,path,{tabKey:key,isCurrent:current});
+      await port.upload(files,id,path,{tabKey:key,isCurrent:current,preparation});
     }catch(error){port.notify(error instanceof Error?error.message:port.text('sftp:transfer.read_drop_failed'),'error');}
+    finally{preparation?.complete();}
   }
   return {hasFiles,own,stale,transition,suppress,ownOver,localOver,over,leave,drop,restore(key:string){const drag=port.payload();if(drag)feedback(drag,key);}};
 }

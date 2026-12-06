@@ -137,6 +137,7 @@ export function createSftpDragWorkspace({ tabs: tabRuntime, runtimes, api, text,
     activity: drag.feedback.activity, inside: drag.browser.inside, sourceHint: drag.sourceHint, hint: drag.hint, text, notify,
     local: (...args) => filesServices.termaFileTransferRuntime.upload(...args), copy: async (payload, target) => drag.destinations.remote(payload, target),
     finish: (payload: BrowserDrag) => drag.browser.finishPayload(payload), current: (...args) => filesServices.termaSftpTransfers.target(...args), collect,
+    prepare: () => filesServices.termaSftpTransfers.prepareUpload(),
     upload: (...args) => filesServices.termaSftpTransfers.controller.submit(...args)
   });
   const events = {
