@@ -228,9 +228,8 @@ function invalidateRemoteDirectoryCache(connectionId) {
   }
   for (const key of [...directorySnapshotRequests.keys()]) {
     if (!key.startsWith(prefix)) continue;
-    // Mutations invalidate cached results, not active readers. Let current
-    // waiters finish; the version check prevents stale results being cached.
-    // A reader is still cancelled when its last browser waiter aborts.
+    // Keep active waiters alive. An invalidated reader will join a fresh
+    // snapshot instead of returning stale entries or failing the mutation.
     directorySnapshotRequests.delete(key);
   }
 }
@@ -629,6 +628,7 @@ function awaitDirectorySnapshotRequest(request, signal = null) {
 }
 
 async function loadDirectorySnapshot(connectionId, remotePath, recursive, refresh, directoryReader = null, signal = null) {
+  if (signal?.aborted) throw Object.assign(new Error("SFTP directory request aborted"), {name:"AbortError"});
   if (!refresh) {
     const cached = cachedDirectorySnapshot(connectionId, remotePath, recursive);
     if (cached) return cached;
@@ -649,8 +649,12 @@ async function loadDirectorySnapshot(connectionId, remotePath, recursive, refres
     };
     request.promise = Promise.resolve().then(() => reader(connectionId, remotePath, readerSignal))
       .then((result) => {
+        if (readerSignal?.aborted) throw Object.assign(new Error("SFTP directory request aborted"), {name:"AbortError"});
+        if (Number(directoryCacheVersions.get(Number(connectionId)) || 0) !== cacheVersion) {
+          return loadDirectorySnapshot(connectionId, remotePath, recursive, false, reader, readerSignal);
+        }
         const snapshot = {...result, expires_at:Date.now() + DIRECTORY_CACHE_TTL_MS};
-        if (Number(directoryCacheVersions.get(Number(connectionId)) || 0) === cacheVersion) {
+        if (directorySnapshotRequests.get(requestKey) === request) {
           cacheDirectorySnapshot(connectionId, remotePath, snapshot, recursive);
         }
         return snapshot;
