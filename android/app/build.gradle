@@ -18,7 +18,7 @@ android {
         applicationId "com.zmide.terma"
         minSdk 26
         targetSdk 35
-        versionCode 1080601
+        versionCode 1080602
         versionName "1.8.6"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         ndk {
@@ -66,7 +66,7 @@ android {
 
     sourceSets {
         main {
-            jniLibs.srcDirs = ["${System.getenv('TERMA_ANDROID_TOOLS_DIR') ?: 'F:/TermaAndroid'}/nodejs-mobile-24/bin"]
+            jniLibs.srcDirs = ["$buildDir/generated/termaNativeLibs"]
             jniLibs.srcDirs += ["$buildDir/generated/x11/jniLibs"]
             assets.srcDirs += ["$buildDir/generated/termaAssets", "$buildDir/generated/x11/assets"]
         }

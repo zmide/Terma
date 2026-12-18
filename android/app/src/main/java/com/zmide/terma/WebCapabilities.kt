@@ -1,9 +1,11 @@
 package com.zmide.terma
 
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Message
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.*
@@ -78,14 +80,20 @@ class WebCapabilities(private val activity: ComponentActivity) {
                     return true
                 }
                 if (session.owns(request.url)) return false
-                if (request.isForMainFrame && request.hasGesture() && request.url.scheme in listOf("https", "http")) {
-                    val intent = Intent(Intent.ACTION_VIEW, request.url).addCategory(Intent.CATEGORY_BROWSABLE)
-                    if (intent.resolveActivity(activity.packageManager) != null) activity.startActivity(intent)
-                }
+                if (request.isForMainFrame) openExternalBrowser(request.url, request.hasGesture())
                 return true
             }
         }
         webChromeClient = object : WebChromeClient() {
+            override fun onCreateWindow(view: WebView, isDialog: Boolean, isUserGesture: Boolean, resultMsg: Message): Boolean {
+                val hit = view.hitTestResult
+                if (hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE || hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) {
+                    val target = hit.extra?.takeIf { it.isNotBlank() }?.let { Uri.parse(it) }
+                    if (target != null && !session.owns(target)) openExternalBrowser(target, isUserGesture)
+                }
+                return false
+            }
+
             override fun onShowFileChooser(view: WebView, callback: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
                 fileCallback?.onReceiveValue(null)
                 fileCallback = callback
@@ -139,6 +147,23 @@ class WebCapabilities(private val activity: ComponentActivity) {
             }
         }
         loadUrl("${session.origin}/")
+    }
+
+    private fun openExternalBrowser(uri: Uri, userGesture: Boolean): Boolean {
+        if (!userGesture) return false
+        val scheme = uri.scheme?.lowercase()
+        if (scheme != "http" && scheme != "https") return false
+        if (uri.host.isNullOrBlank()) return false
+        val intent = Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE)
+        if (intent.resolveActivity(activity.packageManager) == null) return false
+        return try {
+            activity.startActivity(intent)
+            true
+        } catch (_: ActivityNotFoundException) {
+            false
+        } catch (_: SecurityException) {
+            false
+        }
     }
 
     /** Fixed settings/update actions; no caller-provided URL, credentials, file path or command. */

@@ -48,6 +48,9 @@ for variant, filename in variants:
                 assert len(data) == record["bytes"] and hashlib.sha256(data).hexdigest() == record["sha256"]
         for abi in PACKAGED_ABIS:
             assert f"lib/{abi}/libterma-x11-runtime.so" in entries, (variant, abi)
+            for required_library in ("libc++_shared.so", "libnode.so", "libterma-node-runtime.so",
+                                     "libterma-rdp.so", "libterma-x11-runtime.so"):
+                assert f"lib/{abi}/{required_library}" in entries, (variant, abi, required_library)
         for name in entries:
             if name.endswith(".dex"):
                 dex = archive.read(name)
