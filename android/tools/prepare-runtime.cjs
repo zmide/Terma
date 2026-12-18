@@ -8,9 +8,60 @@ const { createRequire } = require("node:module");
 
 const root = path.resolve(__dirname, "../..");
 const generated = path.join(root, "android/app/build/generated/termaAssets");
+const nativeGenerated = path.join(root, "android/app/build/generated/termaNativeLibs");
 const project = path.join(generated, "runtime");
+const nativeLibraries = path.join(nativeGenerated, "arm64-v8a");
 const copied = new Map();
 const packageJson = JSON.parse(fs.readFileSync(path.join(root, "package.json"), "utf8"));
+
+// The Node.js Mobile archive ships libnode.so only. libnode.so links against
+// the NDK's shared libc++ runtime, so package the matching toolchain copy and
+// verify its pinned digest before Gradle merges the native libraries.
+const NDK_LIBCXX_SHA256 = "d523468d62d9b603cb3354294d70d4b2feabf2c3f1e43b0c96c9aabf32813708";
+const LIBNODE_SHA256 = "fd0212ffe75fe0e4843642644deffc2658174a5a2bf3803fecab4e8fafec651b";
+
+function sha256(file) {
+  return crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
+}
+
+function findNdkRoot() {
+  const tools = process.env.TERMA_ANDROID_TOOLS_DIR || "F:/TermaAndroid";
+  const candidates = [
+    process.env.ANDROID_NDK_HOME,
+    path.join(tools, "toolchains", "android-ndk-r27d")
+  ].filter(Boolean);
+  const found = candidates.find(candidate => fs.existsSync(candidate));
+  if (!found) throw new Error("Missing Android NDK for libc++_shared.so");
+  return found;
+}
+
+function ndkLibcxx(ndkRoot) {
+  const hosts = ["windows-x86_64", "linux-x86_64", "darwin-x86_64"];
+  for (const host of hosts) {
+    const file = path.join(ndkRoot, "toolchains", "llvm", "prebuilt", host,
+      "sysroot", "usr", "lib", "aarch64-linux-android", "libc++_shared.so");
+    if (fs.existsSync(file)) return file;
+  }
+  throw new Error(`Missing NDK libc++_shared.so under ${ndkRoot}`);
+}
+
+function prepareNativeLibraries() {
+  const tools = process.env.TERMA_ANDROID_TOOLS_DIR || "F:/TermaAndroid";
+  const nodeMobile = path.join(tools, "nodejs-mobile-24", "bin", "arm64-v8a", "libnode.so");
+  if (!fs.existsSync(nodeMobile)) throw new Error("Missing Node.js Mobile libnode.so");
+  if (sha256(nodeMobile) !== LIBNODE_SHA256) throw new Error("Node.js Mobile libnode.so digest mismatch");
+  const libcxx = ndkLibcxx(findNdkRoot());
+  if (sha256(libcxx) !== NDK_LIBCXX_SHA256) throw new Error("NDK libc++_shared.so digest mismatch");
+  if (fs.existsSync(nativeGenerated)) {
+    if (fs.lstatSync(nativeGenerated).isSymbolicLink() || fs.realpathSync(nativeGenerated) !== nativeGenerated) {
+      throw new Error("Refusing to replace linked Android native libraries");
+    }
+    fs.rmSync(nativeGenerated, {recursive:true, force:true});
+  }
+  fs.mkdirSync(nativeLibraries, {recursive:true});
+  fs.copyFileSync(libcxx, path.join(nativeLibraries, "libc++_shared.so"));
+  fs.copyFileSync(nodeMobile, path.join(nativeLibraries, "libnode.so"));
+}
 
 // Frontend vendor bundles are served directly from node_modules. Keep only the
 // files referenced by static-content-handler.ts and skip their build-only
@@ -81,6 +132,7 @@ if (fs.existsSync(generated)) {
   fs.rmSync(generated, {recursive:true, force:true});
 }
 fs.mkdirSync(project, {recursive:true});
+prepareNativeLibraries();
 for (const entry of ["dist", "public", "frontend/dist", "package.json", "LICENSE", "THIRD_PARTY_NOTICES.md"]) {
   fs.cpSync(path.join(root, entry), path.join(project, entry), {
     recursive:true,

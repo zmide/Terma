@@ -260,7 +260,7 @@ export const AboutPage = defineComponent({
         <div id="updateCheckArea" class="about-update-area"><UpdatePanel snapshot={updateSnapshot.value} language={language.value} translate={updateTr.value} confirmAction={confirmAction} /></div>
           <div class="muted">{tr('warranty')}</div>
           <div class="actions about-actions">
-            <TermaLink id="officialWebsiteBtn" class="about-tile-link" href="http://terma.zmide.com/" target="_blank" rel="noopener"><i data-lucide="globe"></i><span>{tr('officialWebsite')}</span></TermaLink>
+            <TermaLink id="officialWebsiteBtn" class="about-tile-link" href="https://terma.zmide.com/" target="_blank" rel="noopener"><i data-lucide="globe"></i><span>{tr('officialWebsite')}</span></TermaLink>
             <TermaLink id="githubSourceBtn" class="about-tile-link" href={info.value?.repository_url || 'https://github.com/zmide/Terma'} target="_blank" rel="noopener"><i data-lucide="external-link"></i><span>{tr('githubSource')}</span></TermaLink>
             <TermaButton id="openLicenseBtn" class="about-tile-button" disabled={!info.value?.license_available} onClick={openLicense}><i data-lucide="scroll-text"></i><span>{tr('viewLicense')}</span></TermaButton>
           </div>
@@ -311,7 +311,7 @@ export const AboutPage = defineComponent({
               {info.value.license_error ? <p class="terma-about-warning">{info.value.license_error}</p> : null}
               <p class="terma-about-note">{tr('warranty')}</p>
               <div class="terma-about-actions">
-                <TermaLink href="http://terma.zmide.com/" target="_blank" rel="noopener">{tr('officialWebsite')}</TermaLink>
+                <TermaLink href="https://terma.zmide.com/" target="_blank" rel="noopener">{tr('officialWebsite')}</TermaLink>
                 <TermaLink href={info.value.repository_url || 'https://github.com/zmide/Terma'} target="_blank" rel="noopener">{tr('githubSource')}</TermaLink>
                 <TermaButton disabled={!info.value.license_available} onClick={openLicense}>{tr('viewLicense')}</TermaButton>
               </div>

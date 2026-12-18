@@ -479,8 +479,8 @@ jobs:
             if ($LASTEXITCODE -ne 0) { throw "Missing embedded Android runtime metadata" }
             $runtime = $runtimeText | ConvertFrom-Json
             if ($runtime.version -ne $version -or [int]$runtime.releaseRevision -ne [int]$revision) { throw "Embedded Android runtime version mismatch" }
-            foreach ($required in @("assets/runtime/dist/server.js", "assets/runtime/frontend/dist/about.html", "assets/x11-licenses/delivery.json", "assets/x11-keyboard/manifest.json", "assets/licenses/FreeRDP-LICENSE.txt", "assets/licenses/OpenSSL-LICENSE.txt", "assets/licenses/Node-LICENSE.txt")) {
-              if (-not ($entries -contains $required)) { throw "APK is missing required asset: $required" }
+            foreach ($required in @("lib/arm64-v8a/libc++_shared.so", "lib/arm64-v8a/libnode.so", "lib/arm64-v8a/libterma-node-runtime.so", "assets/runtime/dist/server.js", "assets/runtime/frontend/dist/about.html", "assets/x11-licenses/delivery.json", "assets/x11-keyboard/manifest.json", "assets/licenses/FreeRDP-LICENSE.txt", "assets/licenses/OpenSSL-LICENSE.txt", "assets/licenses/Node-LICENSE.txt")) {
+              if (-not ($entries -contains $required)) { throw "APK is missing required entry: $required" }
             }
             node scripts/release-artifacts-check.js android release/android
             if ($LASTEXITCODE -ne 0) { throw "Android artifact name check failed" }

@@ -293,6 +293,28 @@ async function main() {
       && releaseWorkflow.includes("Terma-linux-source-noarch")
       && releaseWorkflow.includes("Terma-android-arm64")
       && releaseWorkflow.includes("android/tools/prepare-x11.cjs --production")
+      && releaseWorkflow.includes("lib/arm64-v8a/libc++_shared.so")
+  );
+  const prepareRuntimeSource = read("android/tools/prepare-runtime.cjs");
+  const webCapabilitiesSource = read("android/app/src/main/java/com/zmide/terma/WebCapabilities.kt");
+  const aboutPageSource = read("frontend/src/app/AboutPage.tsx");
+  ok(
+    "Android 正式包携带 libc++_shared.so 并校验原生库摘要",
+    prepareRuntimeSource.includes("NDK_LIBCXX_SHA256") && prepareRuntimeSource.includes("libc++_shared.so")
+      && prepareRuntimeSource.includes("LIBNODE_SHA256") && prepareRuntimeSource.includes("prepareNativeLibraries")
+      && read("android/app/build.gradle").includes("generated/termaNativeLibs")
+      && read("android/tools/x11-build/audit-packages.py").includes("libc++_shared.so")
+      && releaseWorkflow.includes("lib/arm64-v8a/libc++_shared.so")
+  );
+  ok(
+    "Android 关于页外链仅通过用户手势在系统浏览器打开 http/https",
+    webCapabilitiesSource.includes("override fun onCreateWindow")
+      && webCapabilitiesSource.includes("openExternalBrowser(")
+      && webCapabilitiesSource.includes("request.hasGesture()")
+      && webCapabilitiesSource.includes("scheme != \"http\" && scheme != \"https\"")
+      && webCapabilitiesSource.includes("Intent.CATEGORY_BROWSABLE")
+      && aboutPageSource.includes("https://terma.zmide.com/")
+      && !aboutPageSource.includes("http://terma.zmide.com/")
   );
   const sftpBackend = read("src/sftp.ts");
   const sftpJobsSource = readSftpJobSource(root);
