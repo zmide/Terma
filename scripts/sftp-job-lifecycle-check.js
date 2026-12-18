@@ -102,7 +102,11 @@ async function main() {
   const sessions = require("../dist/sftp-session");
   const sessionModule = require.cache[require.resolve("../dist/sftp-session")];
   const originalSpawn = sessionModule.exports.spawnSftpSessionCommand;
+  const originalOpenSftpChannel = sessionModule.exports.openSftpChannel;
+  let exclusiveChannel = null;
   sessionModule.exports.spawnSftpSessionCommand = (_connection, command) => fakeRemoteChild(command);
+  sessionModule.exports.openSftpChannel = (...args) => exclusiveChannel
+    ? Promise.resolve(exclusiveChannel) : originalOpenSftpChannel(...args);
 
   const legacyUserLocal = path.join(temporaryRoot, "legacy-user-owned.bin");
   const legacyManagedDirectory = path.join(process.env.TERMA_DATA_DIR, "uploads");
@@ -154,7 +158,9 @@ async function main() {
 
   const jobs = require("../dist/sftp-jobs");
   const notifications = require("../dist/notifications");
+  const sftp = require("../dist/sftp");
   const jobIds = [];
+  let finishDirectory = null;
 
   const restoredLegacyJobs = jobs.listSftpJobs();
   assert.equal(restoredLegacyJobs.find(item => item.id === "legacy-user-owned")?.local_path_owned, false);
@@ -219,8 +225,11 @@ async function main() {
     const atomic = jobs.startUploadJob(connection.id, atomicLocal, "/tmp/atomic.bin", fs.statSync(atomicLocal).size);
     jobIds.push(atomic.id);
     const writeChild = children.at(-1);
+    const uploadedChunks = [];
+    writeChild.stdin.on("data", chunk => uploadedChunks.push(Buffer.from(chunk)));
     writeChild.stdin.resume();
     await new Promise(resolve => writeChild.stdin.once("finish", resolve));
+    assert.deepEqual(Buffer.concat(uploadedChunks), fs.readFileSync(atomicLocal), "the upload must deliver every byte before committing");
     writeChild.stdout.end();
     writeChild.stderr.end();
     writeChild.emit("close", 0, null);
@@ -231,10 +240,39 @@ async function main() {
     assert.ok(commitChild.command.includes("mv -f --"), "completed overwrite upload must atomically replace the final path");
     assert.ok(commitChild.command.includes(committing.remote_temp_path));
     assert.ok(commitChild.command.includes("/tmp/atomic.bin"));
+    let directorySignal;
+    let directoryReady;
+    const directoryStarted = new Promise(resolve => { directoryReady = resolve; });
+    const directoryRequest = sftp.__loadDirectorySnapshot(connection.id, "/tmp", false, true, (_id, remotePath, signal) => new Promise((resolve, reject) => {
+      directorySignal = signal;
+      const abort = () => reject(Object.assign(new Error("SFTP directory request aborted"), {name:"AbortError"}));
+      finishDirectory = () => {
+        signal.removeEventListener("abort", abort);
+        resolve({path:remotePath, entries:[]});
+      };
+      signal.addEventListener("abort", abort, {once:true});
+      directoryReady();
+    }));
+    directoryRequest.catch(() => {});
+    await directoryStarted;
     commitChild.stdout.end();
     commitChild.stderr.end();
     commitChild.emit("close", 0, null);
-    await waitForJob(jobs, atomic.id, "done");
+    const atomicDone = await waitForJob(jobs, atomic.id, "done");
+    assert.equal(atomicDone.progress, 100);
+    assert.equal(atomicDone.transferred, atomicDone.size);
+    assert.equal(atomicDone.error, "");
+    assert.equal(directorySignal.aborted, false, "successful upload completion must not abort an active directory refresh");
+    const freshDirectory = await sftp.__loadDirectorySnapshot(connection.id, "/tmp", false, false, async () => ({
+      path:"/tmp", entries:[{name:"atomic.bin", type:"file", size:Buffer.concat(uploadedChunks).length}]
+    }));
+    assert.deepEqual(freshDirectory.entries.map(entry => entry.name), ["atomic.bin"], "upload completion must force a fresh directory read");
+    finishDirectory();
+    await assert.doesNotReject(directoryRequest, "an upload must not appear to fail because a simultaneous directory refresh was cancelled");
+    assert.deepEqual(sftp.__cachedDirectorySnapshot(connection.id, "/tmp")?.entries.map(entry => entry.name), ["atomic.bin"],
+      "a directory read started before upload completion must not replace the new file listing");
+    finishDirectory = null;
+    sftp.invalidateRemoteDirectoryCache(connection.id);
     jobs.deleteSftpJob(atomic.id);
 
     const preserved = jobs.startUploadJob(connection.id, preservedLocal, "/tmp/preserved.bin", fs.statSync(preservedLocal).size, {ownsLocalPath:false});
@@ -423,9 +461,53 @@ async function main() {
 
     const failures = notifications.listNotifications(0).filter(item => /SFTP (上传|下载)失败/.test(String(item.title || "")));
     assert.deepEqual(failures, [], "pause and cancel must not emit transfer-failure notifications");
+    for (const fault of ["success", "empty", "existing", "race", "size", "cancel"]) {
+      const payload = fault === "empty" ? Buffer.alloc(0) : Buffer.from("exclusive upload 中文");
+      let renamed = false, ended = false, destinationExists = fault === "existing", resumeStat;
+      exclusiveChannel = {
+        lstat(remotePath, done) {
+          if (remotePath.endsWith(".part")) {
+            const respond = () => done(null, {size:payload.length - (fault === "size" ? 1 : 0), isFile:() => true});
+            if (fault === "cancel") resumeStat = respond; else respond();
+          } else done(destinationExists ? null : Object.assign(new Error("missing"), {code:2}));
+        },
+        rename(from, to, done) {
+          assert.match(from, /\.terma-upload-[a-f0-9-]+\.part$/);
+          assert.equal(to, "/tmp/exclusive.bin");
+          if (fault === "race") {
+            destinationExists = true;
+            done(new Error("destination appeared"));
+          } else { renamed = true; done(); }
+        },
+        end() { ended = true; }
+      };
+      const started = jobs.startUploadReceiveJob(connection.id, "/tmp/exclusive.bin", "exclusive.bin", payload.length,
+        {exclusiveCreate:true, conflict:"overwrite"});
+      jobIds.push(started.id);
+      const request = new PassThrough(); request.headers = {"content-length":String(payload.length)};
+      const receiving = jobs.receiveUploadJobContent(started.id, request); request.end(payload); await receiving;
+      const child = children.at(-1); child.stdin.resume();
+      if (!child.stdin.writableFinished) await new Promise(resolve => child.stdin.once("finish", resolve));
+      child.stdout.end(); child.stderr.end(); child.emit("close", 0, null);
+      if (fault === "cancel") {
+        await new Promise(resolve => setImmediate(resolve));
+        assert.equal(typeof resumeStat, "function");
+        const cancelled = jobs.cancelSftpJob(started.id);
+        assert.equal(cancelled.status, "running", "an in-flight atomic commit cannot promise cancellation");
+        assert.equal(cancelled.phase, "committing");
+        resumeStat();
+      }
+      await waitForJob(jobs, started.id, ["success", "empty", "cancel"].includes(fault) ? "done" : "failed");
+      assert.equal(renamed, ["success", "empty", "cancel"].includes(fault), "exclusive commits must preserve competing targets and reject stale data");
+      assert.equal(ended, true, "exclusive commit channel must close on every outcome");
+      jobs.deleteSftpJob(started.id);
+    }
+    exclusiveChannel = null;
     console.log("SFTP job lifecycle check passed.");
   } finally {
+    finishDirectory?.();
     sessionModule.exports.spawnSftpSessionCommand = originalSpawn;
+    sessionModule.exports.openSftpChannel = originalOpenSftpChannel;
     for (const id of jobIds) {
       try {
         const current = jobs.listSftpJobs().find(item => item.id === id);

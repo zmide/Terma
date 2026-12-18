@@ -1,3 +1,4 @@
+import {otherConnectionsEnabled} from '@/shared/browser-ui';
 import { isRemoteProtocol, type RemoteProfile, type RemoteProtocol } from './profile-model';
 import type { ListProfile } from './profile-list-service';
 import type { ProfileEditorPort, RemoteServicePort } from './profile-service';
@@ -67,6 +68,7 @@ export function createRemoteProfileEditor(host: RemoteProfileEditorHost, test: R
   }
 
   function create(protocol = 'rdp', groupName = '', updateTab = true) {
+    if (!otherConnectionsEnabled()) return;
     if (!host.unlocked(tr('remote:auto.add_connection'))) return;
     const kind = isRemoteProtocol(protocol) ? protocol : 'rdp';
     host.select(null, updateTab);
@@ -77,6 +79,7 @@ export function createRemoteProfileEditor(host: RemoteProfileEditorHost, test: R
   }
 
   function edit(id: number, updateTab = true) {
+    if (!otherConnectionsEnabled()) return;
     if (!host.unlocked(tr('remote:actions.edit'))) return;
     const profile = host.profile(id);
     if (!profile) return;

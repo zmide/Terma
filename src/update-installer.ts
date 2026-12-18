@@ -178,6 +178,11 @@ function platformAssetScore(
   windowsPackageType: "installer" | "portable"
 ): number {
   const name = asset.name.toLowerCase();
+  if (platform === "android") {
+    if (!name.startsWith("terma-") || !name.includes("android") || !name.endsWith(".apk")) return -1;
+    return name.includes(arch) || arch === "x64" && name.includes("x86_64") ? 100
+      : /-android(?:-universal)?\.apk$/.test(name) ? 50 : -1;
+  }
   const normalizedArch = arch === "x64" ? ["x64", "x86_64", "amd64"] : arch === "arm64" ? ["arm64", "aarch64"] : [arch];
   const hasArch = normalizedArch.some(value => name.includes(value));
   if (!hasArch) return -1;

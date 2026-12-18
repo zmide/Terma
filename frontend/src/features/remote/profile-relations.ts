@@ -1,4 +1,5 @@
 import type {TerminalDisplayMenuAction} from '../terminal/TerminalDisplayMenuView';
+import {otherConnectionsEnabled} from '@/shared/browser-ui';
 import type {RemoteDesktopAction, RemoteWorkspaceJumpActions} from './RemoteDesktopViews';
 import {connectionStamp, profileStamp, type ManagementConnection} from './management-types';
 import type {RemoteProfile, RemoteProtocol} from './profile-model';
@@ -29,6 +30,7 @@ export function createRemoteProfileRelations(port: RemoteProfileRelationsPort) {
   const t = (key: string, params?: Record<string, unknown>) => port.tr(`remote:actions.${key}`, params);
 
   function forSsh(id: number) {
+    if (!otherConnectionsEnabled()) return [];
     const host = normalizeRelatedHost(port.connection(id)?.ssh_host);
     return host ? port.profiles().filter(profile => profile.protocol !== 'serial' && normalizeRelatedHost(profile.host) === host) : [];
   }

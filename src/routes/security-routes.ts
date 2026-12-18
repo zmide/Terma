@@ -1,5 +1,6 @@
 import { IncomingMessage, ServerResponse } from "node:http";
 import { publicErrorBody } from "../public-error";
+import { isAndroidDistribution } from "../infrastructure/distribution-policy";
 
 interface SecurityRouteDependencies {
   AuthenticationError: new (...args: any[]) => Error;
@@ -74,6 +75,12 @@ export async function handleSecurityRoutes(
   pathname: string,
   dependencies: SecurityRouteDependencies
 ): Promise<boolean> {
+  if (isAndroidDistribution() && request.method === "POST"
+    && ["/api/security/encryption/enable", "/api/security/encryption/unlock", "/api/security/encryption/disable",
+      "/api/security/password", "/api/security/token", "/api/auth/logout"].includes(pathname)) {
+    dependencies.sendJson(response, publicErrorBody("ANDROID_ENCRYPTION_MANAGED", "配置加密由 Android 应用和系统密钥库管理"), 403);
+    return true;
+  }
   if (request.method === "POST" && pathname === "/api/auth/logout") {
     dependencies.beforeLogout?.(request);
     dependencies.logout(request);

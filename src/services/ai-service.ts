@@ -1,4 +1,5 @@
 import { publicError } from "../public-error";
+import { setTimeout as delay } from "node:timers/promises";
 
 const MAX_MESSAGE_CHARS = 6000;
 const MAX_CONTEXT_ITEMS = 8;
@@ -23,9 +24,35 @@ function aiRetryableError(error: any): boolean {
   return error instanceof TypeError || ["ECONNRESET", "ECONNREFUSED", "ETIMEDOUT", "EAI_AGAIN"].includes(String(error.code || ""));
 }
 
-async function aiRetryDelay(attempt: number): Promise<void> {
-  const delay = Math.min(4000, AI_RETRY_BASE_DELAY_MS * (2 ** Math.max(0, attempt)));
-  await new Promise(resolve => setTimeout(resolve, delay));
+interface AiRequestOptions {
+  settings: any;
+  apiKey?: string;
+  signal?: AbortSignal;
+}
+
+async function aiRequest<T>(options: AiRequestOptions, perform: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const timeout = Math.max(5000, Math.min(300000, (Number(options.settings?.timeout_seconds) || 60) * 1000));
+  const timer = setTimeout(abort, timeout);
+  if (options.signal?.aborted) abort();
+  else options.signal?.addEventListener("abort", abort, {once:true});
+  try {
+    controller.signal.throwIfAborted();
+    return await perform(controller.signal);
+  } catch (error) {
+    if (options.signal?.aborted) throw publicError("AI_CANCELLED", "AI 请求已取消", {}, 499);
+    if (controller.signal.aborted) throw publicError("AI_TIMEOUT", "AI 请求超时，请稍后重试", {}, 504);
+    throw error;
+  } finally {
+    clearTimeout(timer);
+    options.signal?.removeEventListener("abort", abort);
+    controller.abort();
+  }
+}
+
+async function aiRetryDelay(attempt: number, signal?: AbortSignal): Promise<void> {
+  await delay(Math.min(4000, AI_RETRY_BASE_DELAY_MS * (2 ** Math.max(0, attempt))), undefined, {signal});
 }
 
 function boundedText(value: unknown, limit: number): string {
@@ -219,6 +246,18 @@ function aiUsage(value: any) {
   };
 }
 
+function responseContent(data: any): string {
+  const direct = data?.output_text ?? data?.choices?.[0]?.message?.content ?? data?.choices?.[0]?.text;
+  if (typeof direct === "string") return boundedText(direct, MAX_RESPONSE_CHARS).trim();
+  const output = Array.isArray(data?.output) ? data.output : [];
+  const parts = output.flatMap((item: any) => {
+    if (item?.type !== "message" || !Array.isArray(item.content)) return [];
+    return item.content.filter((part: any) => part?.type === "output_text" && typeof part.text === "string")
+      .map((part: any) => part.text);
+  });
+  return boundedText(parts.join("\n"), MAX_RESPONSE_CHARS).trim();
+}
+
 function responseReasoningSummary(data: any): string {
   const direct = data?.reasoning_summary ?? data?.reasoning?.summary;
   if (typeof direct === "string") return boundedText(direct, MAX_RESPONSE_CHARS).trim();
@@ -230,9 +269,7 @@ function responseReasoningSummary(data: any): string {
   return boundedText(parts.join("\n"), MAX_RESPONSE_CHARS).trim();
 }
 
-async function requestAiChatOnce(options: {
-  settings: any;
-  apiKey?: string;
+async function requestAiChatOnce(options: AiRequestOptions & {
   message: unknown;
   contexts?: unknown;
   history?: unknown;
@@ -257,70 +294,66 @@ async function requestAiChatOnce(options: {
   const apiKey = boundedText(options.apiKey, 4096).trim();
   const headers: Record<string, string> = {"Content-Type":"application/json", Accept:"application/json", "User-Agent":"Terma"};
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-  const timeout = Math.max(5000, Math.min(300000, Number(settings.timeout_seconds || 60) * 1000));
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeout);
-  try {
-    const apiType = settings.api_type === "completions" ? "completions" : "responses";
-    const urlSuffix = apiType === "completions" ? "chat/completions" : "responses";
-    const requestBody: Record<string, any> = aiRequestBody(apiType, model, systemPrompt(locale, permission, settings.skills_enabled, settings.user_skills, mode), history, `${message}${contextText}`, settings) as Record<string, any>;
-    let response = await fetch(`${endpoint}/${urlSuffix}`, {
-      method:"POST",
-      redirect:"manual",
-      headers,
-      signal:controller.signal,
-      body:JSON.stringify(requestBody)
-    });
-    if (response.status >= 300 && response.status < 400) throw publicError("AI_REDIRECT_BLOCKED", "AI 服务重定向已阻止，请直接填写最终服务地址", {}, 502);
-    const raw = await response.text();
-    let data: any = null;
-    try { data = JSON.parse(raw); } catch {}
-    if (!response.ok && Object.keys(aiReasoningFields(settings, apiType)).length) {
-      const rawDetail = raw;
-      if ([400, 422].includes(response.status) && aiReasoningUnsupported(rawDetail)) {
-        const fallbackBody = {...requestBody};
-        delete fallbackBody.reasoning;
-        delete fallbackBody.reasoning_effort;
-        response = await fetch(`${endpoint}/${urlSuffix}`, {method:"POST", redirect:"manual", headers, signal:controller.signal, body:JSON.stringify(fallbackBody)});
-      }
+  const apiType = settings.api_type === "completions" ? "completions" : "responses";
+  const urlSuffix = apiType === "completions" ? "chat/completions" : "responses";
+  const requestBody: Record<string, any> = aiRequestBody(apiType, model, systemPrompt(locale, permission, settings.skills_enabled, settings.user_skills, mode), history, `${message}${contextText}`, settings) as Record<string, any>;
+  let response = await fetch(`${endpoint}/${urlSuffix}`, {
+    method:"POST",
+    redirect:"manual",
+    headers,
+    signal:options.signal,
+    body:JSON.stringify(requestBody)
+  });
+  if (response.status >= 300 && response.status < 400) throw publicError("AI_REDIRECT_BLOCKED", "AI 服务重定向已阻止，请直接填写最终服务地址", {}, 502);
+  let raw = await response.text();
+  let data: any = null;
+  try { data = JSON.parse(raw); } catch {}
+  if (!response.ok && Object.keys(aiReasoningFields(settings, apiType)).length) {
+    const rawDetail = raw;
+    if ([400, 422].includes(response.status) && aiReasoningUnsupported(rawDetail)) {
+      const fallbackBody = {...requestBody};
+      delete fallbackBody.reasoning;
+      delete fallbackBody.reasoning_effort;
+      response = await fetch(`${endpoint}/${urlSuffix}`, {method:"POST", redirect:"manual", headers, signal:options.signal, body:JSON.stringify(fallbackBody)});
+      if (response.status >= 300 && response.status < 400) throw publicError("AI_REDIRECT_BLOCKED", "AI 服务重定向已阻止，请直接填写最终服务地址", {}, 502);
+      raw = await response.text();
+      try { data = JSON.parse(raw); } catch { data = null; }
     }
-    if (!response.ok) {
-      const detail = redactAiText(data?.error?.message || data?.message || `HTTP ${response.status}`, 300);
-      throw publicError("AI_PROVIDER_FAILED", "AI 服务请求失败", {detail, retryable:aiRetryableStatus(response.status)}, 502);
-    }
-    const content = boundedText(data?.output_text ?? data?.choices?.[0]?.message?.content ?? data?.choices?.[0]?.text, MAX_RESPONSE_CHARS).trim();
-    if (!content) throw publicError("AI_EMPTY_RESPONSE", "AI 服务返回了空结果", {}, 502);
-    return {ok:true, content, reasoning_summary:responseReasoningSummary(data), model:String(data?.model || model), usage:aiUsage(data?.usage)};
-  } catch (error: any) {
-    if (error?.name === "AbortError") throw publicError("AI_TIMEOUT", "AI 请求超时，请稍后重试", {}, 504);
-    throw error;
-  } finally {
-    clearTimeout(timer);
   }
+  if (!response.ok) {
+    const detail = redactAiText(data?.error?.message || data?.message || `HTTP ${response.status}`, 300);
+    throw publicError("AI_PROVIDER_FAILED", "AI 服务请求失败", {detail, retryable:aiRetryableStatus(response.status)}, 502);
+  }
+  const content = responseContent(data);
+  if (!content) throw publicError("AI_EMPTY_RESPONSE", "AI 服务返回了空结果", {}, 502);
+  return {ok:true, content, reasoning_summary:responseReasoningSummary(data), model:String(data?.model || model), usage:aiUsage(data?.usage)};
 }
 
 export async function requestAiChat(options: Parameters<typeof requestAiChatOnce>[0]): ReturnType<typeof requestAiChatOnce> {
-  let lastError: any = null;
-  for (let attempt = 0; attempt < AI_MAX_ATTEMPTS; attempt += 1) {
-    try {
-      return await requestAiChatOnce(options);
-    } catch (error: any) {
-      lastError = error;
-      if (!aiRetryableError(error) || attempt + 1 >= AI_MAX_ATTEMPTS) throw error;
-      await aiRetryDelay(attempt);
+  return aiRequest(options, async signal => {
+    let lastError: any = null;
+    for (let attempt = 0; attempt < AI_MAX_ATTEMPTS; attempt += 1) {
+      signal.throwIfAborted();
+      try {
+        return await requestAiChatOnce({...options, signal});
+      } catch (error: any) {
+        lastError = error;
+        if (!aiRetryableError(error) || attempt + 1 >= AI_MAX_ATTEMPTS) throw error;
+        await aiRetryDelay(attempt, signal);
+      }
     }
-  }
-  throw lastError || publicError("AI_REQUEST_FAILED", "AI 请求失败", {}, 502);
+    throw lastError || publicError("AI_REQUEST_FAILED", "AI 请求失败", {}, 502);
+  });
 }
 
-async function requestAiModelsOnce(options: {settings: any; apiKey?: string}): Promise<string[]> {
+async function requestAiModelsOnce(options: AiRequestOptions): Promise<string[]> {
   const settings = options.settings || {};
   if (settings.enabled !== true) throw publicError("AI_DISABLED", "终端 AI 尚未启用", {}, 409);
   const endpoint = normalizeEndpoint(settings.endpoint);
   const apiKey = boundedText(options.apiKey, 4096).trim();
   const headers: Record<string, string> = {Accept:"application/json", "User-Agent":"Terma"};
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
-  const response = await fetch(`${endpoint}/models`, {method:"GET", redirect:"manual", headers});
+  const response = await fetch(`${endpoint}/models`, {method:"GET", redirect:"manual", headers, signal:options.signal});
   if (response.status >= 300 && response.status < 400) throw publicError("AI_REDIRECT_BLOCKED", "AI 服务重定向已阻止，请直接填写最终服务地址", {}, 502);
   const raw = await response.text();
   let data: any = null;
@@ -335,18 +368,21 @@ async function requestAiModelsOnce(options: {settings: any; apiKey?: string}): P
   return models;
 }
 
-export async function requestAiModels(options: {settings: any; apiKey?: string}): Promise<string[]> {
-  let lastError: any = null;
-  for (let attempt = 0; attempt < AI_MAX_ATTEMPTS; attempt += 1) {
-    try {
-      return await requestAiModelsOnce(options);
-    } catch (error: any) {
-      lastError = error;
-      if (!aiRetryableError(error) || attempt + 1 >= AI_MAX_ATTEMPTS) throw error;
-      await aiRetryDelay(attempt);
+export async function requestAiModels(options: AiRequestOptions): Promise<string[]> {
+  return aiRequest(options, async signal => {
+    let lastError: any = null;
+    for (let attempt = 0; attempt < AI_MAX_ATTEMPTS; attempt += 1) {
+      signal.throwIfAborted();
+      try {
+        return await requestAiModelsOnce({...options, signal});
+      } catch (error: any) {
+        lastError = error;
+        if (!aiRetryableError(error) || attempt + 1 >= AI_MAX_ATTEMPTS) throw error;
+        await aiRetryDelay(attempt, signal);
+      }
     }
-  }
-  throw lastError || publicError("AI_REQUEST_FAILED", "AI 请求失败", {}, 502);
+    throw lastError || publicError("AI_REQUEST_FAILED", "AI 请求失败", {}, 502);
+  });
 }
 
 function aiRequestParts(settings: any, message: string, contextText: string, history: Array<{role: string; content: string}>, locale: "zh-CN" | "en-US", permission: string, stream: boolean, mode: "chat" | "agent" = "agent") {
@@ -381,16 +417,13 @@ function streamEvent(apiType: string, data: any): {kind: "output" | "reasoning" 
   return typeof summary === "string" ? {kind:"reasoning", delta:summary} : {kind:"none", delta:""};
 }
 
-async function requestAiChatStreamOnce(options: {
-  settings: any;
-  apiKey?: string;
+async function requestAiChatStreamOnce(options: AiRequestOptions & {
   message: unknown;
   contexts?: unknown;
   history?: unknown;
   locale?: unknown;
   permission?: string;
   mode?: string;
-  signal?: AbortSignal;
 }, onDelta: (delta: string, kind?: "output" | "reasoning") => void): Promise<{ok: true; content: string; reasoning_summary: string; model: string; usage: any}> {
   const settings = options.settings || {};
   if (settings.enabled !== true) throw publicError("AI_DISABLED", "终端 AI 尚未启用", {}, 409);
@@ -406,97 +439,89 @@ async function requestAiChatStreamOnce(options: {
   const endpoint = normalizeEndpoint(settings.endpoint);
   const apiKey = boundedText(options.apiKey, 4096).trim();
   const parts = aiRequestParts(settings, message, contextText, history, locale, permission, true, mode);
-  const timeout = Math.max(5000, Math.min(300000, Number(settings.timeout_seconds || 60) * 1000));
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), timeout);
-  if (options.signal) options.signal.addEventListener("abort", () => controller.abort(), {once:true});
-  try {
-    let response = await fetch(`${endpoint}/${parts.urlSuffix}`, {method:"POST", redirect:"manual", headers:aiRequestHeaders(apiKey, true), signal:controller.signal, body:JSON.stringify(parts.body)});
-    if (response.status >= 300 && response.status < 400) throw publicError("AI_REDIRECT_BLOCKED", "AI 服务重定向已阻止，请直接填写最终服务地址", {}, 502);
-    if (!response.ok) {
-      const raw = await response.text();
-      let data: any = null;
-      try { data = JSON.parse(raw); } catch {}
-      const detail = String(data?.error?.message || data?.message || raw || "");
-      if ([400, 422].includes(response.status) && ((parts.apiType === "completions" && /stream[_ -]?options|include[_ -]?usage/i.test(detail)) || aiReasoningUnsupported(detail))) {
-        const fallbackBody: Record<string, any> = {...parts.body};
-        delete fallbackBody.stream_options;
-        delete fallbackBody.reasoning;
-        delete fallbackBody.reasoning_effort;
-        response = await fetch(`${endpoint}/${parts.urlSuffix}`, {method:"POST", redirect:"manual", headers:aiRequestHeaders(apiKey, true), signal:controller.signal, body:JSON.stringify(fallbackBody)});
-        if (response.status >= 300 && response.status < 400) throw publicError("AI_REDIRECT_BLOCKED", "AI 服务重定向已阻止，请直接填写最终服务地址", {}, 502);
-        if (response.ok) {
-          // Continue with a compatible stream. The UI will report unavailable usage when the provider omits it.
-        } else {
-          const fallbackRaw = await response.text();
-          let fallbackData: any = null;
-          try { fallbackData = JSON.parse(fallbackRaw); } catch {}
-          throw publicError("AI_PROVIDER_FAILED", "AI 服务请求失败", {detail:redactAiText(fallbackData?.error?.message || fallbackData?.message || `HTTP ${response.status}`, 300), retryable:aiRetryableStatus(response.status)}, 502);
-        }
+  let response = await fetch(`${endpoint}/${parts.urlSuffix}`, {method:"POST", redirect:"manual", headers:aiRequestHeaders(apiKey, true), signal:options.signal, body:JSON.stringify(parts.body)});
+  if (response.status >= 300 && response.status < 400) throw publicError("AI_REDIRECT_BLOCKED", "AI 服务重定向已阻止，请直接填写最终服务地址", {}, 502);
+  if (!response.ok) {
+    const raw = await response.text();
+    let data: any = null;
+    try { data = JSON.parse(raw); } catch {}
+    const detail = String(data?.error?.message || data?.message || raw || "");
+    if ([400, 422].includes(response.status) && ((parts.apiType === "completions" && /stream[_ -]?options|include[_ -]?usage/i.test(detail)) || aiReasoningUnsupported(detail))) {
+      const fallbackBody: Record<string, any> = {...parts.body};
+      delete fallbackBody.stream_options;
+      delete fallbackBody.reasoning;
+      delete fallbackBody.reasoning_effort;
+      response = await fetch(`${endpoint}/${parts.urlSuffix}`, {method:"POST", redirect:"manual", headers:aiRequestHeaders(apiKey, true), signal:options.signal, body:JSON.stringify(fallbackBody)});
+      if (response.status >= 300 && response.status < 400) throw publicError("AI_REDIRECT_BLOCKED", "AI 服务重定向已阻止，请直接填写最终服务地址", {}, 502);
+      if (response.ok) {
+        // Continue with a compatible stream. The UI will report unavailable usage when the provider omits it.
       } else {
-        throw publicError("AI_PROVIDER_FAILED", "AI 服务请求失败", {detail:redactAiText(detail || `HTTP ${response.status}`, 300), retryable:aiRetryableStatus(response.status)}, 502);
+        const fallbackRaw = await response.text();
+        let fallbackData: any = null;
+        try { fallbackData = JSON.parse(fallbackRaw); } catch {}
+        throw publicError("AI_PROVIDER_FAILED", "AI 服务请求失败", {detail:redactAiText(fallbackData?.error?.message || fallbackData?.message || `HTTP ${response.status}`, 300), retryable:aiRetryableStatus(response.status)}, 502);
       }
+    } else {
+      throw publicError("AI_PROVIDER_FAILED", "AI 服务请求失败", {detail:redactAiText(detail || `HTTP ${response.status}`, 300), retryable:aiRetryableStatus(response.status)}, 502);
     }
-    if (!response.body) throw publicError("AI_EMPTY_RESPONSE", "AI 服务未返回流式内容", {}, 502);
-    const reader = response.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
-    let content = "";
-    let reasoningSummary = "";
-    let model = requestedModel;
-    let usage = null;
-    const consume = (frame: string) => {
-      const lines = frame.split(/\r?\n/);
-      const dataLines = lines.filter(line => line.startsWith("data:")).map(line => line.slice(5).trim());
-      if (!dataLines.length) return false;
-      const rawData = dataLines.join("\n");
-      if (rawData === "[DONE]") return true;
-      let data: any = null;
-      try { data = JSON.parse(rawData); } catch { return false; }
-      if (data?.model) model = String(data.model);
-      if (data?.response?.model) model = String(data.response.model);
-      usage = aiUsage(data?.usage || data?.response?.usage) || usage;
-      const event = streamEvent(parts.apiType, data);
-      if (event.delta && event.kind === "output") { content += event.delta; onDelta(event.delta, "output"); }
-      if (event.delta && event.kind === "reasoning") { reasoningSummary += event.delta; onDelta(event.delta, "reasoning"); }
-      return data?.type === "response.completed" || data?.type === "response.done";
-    };
-    let done = false;
-    while (!done) {
-      const chunk = await reader.read();
-      buffer += decoder.decode(chunk.value || new Uint8Array(), {stream:!chunk.done});
-      const frames = buffer.split(/\r?\n\r?\n/);
-      buffer = frames.pop() || "";
-      for (const frame of frames) if (consume(frame)) done = true;
-      if (chunk.done) { if (buffer.trim()) consume(buffer); break; }
-    }
-    if (!content.trim()) throw publicError("AI_EMPTY_RESPONSE", "AI 服务返回了空结果", {}, 502);
-    return {ok:true, content:boundedText(content, MAX_RESPONSE_CHARS).trim(), reasoning_summary:boundedText(reasoningSummary, MAX_RESPONSE_CHARS).trim(), model, usage};
-  } catch (error: any) {
-    if (error?.name === "AbortError") throw publicError("AI_TIMEOUT", "AI 请求超时，请稍后重试", {}, 504);
-    throw error;
-  } finally {
-    clearTimeout(timer);
   }
+  if (!response.body) throw publicError("AI_EMPTY_RESPONSE", "AI 服务未返回流式内容", {}, 502);
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let content = "";
+  let reasoningSummary = "";
+  let model = requestedModel;
+  let usage: ReturnType<typeof aiUsage> = null;
+  const consume = (frame: string) => {
+    const lines = frame.split(/\r?\n/);
+    const dataLines = lines.filter(line => line.startsWith("data:")).map(line => line.slice(5).trim());
+    if (!dataLines.length) return false;
+    const rawData = dataLines.join("\n");
+    if (rawData === "[DONE]") return true;
+    let data: any = null;
+    try { data = JSON.parse(rawData); } catch { return false; }
+    if (data?.model) model = String(data.model);
+    if (data?.response?.model) model = String(data.response.model);
+    usage = aiUsage(data?.usage || data?.response?.usage) || usage;
+    const event = streamEvent(parts.apiType, data);
+    if (event.delta && event.kind === "output") { content += event.delta; onDelta(event.delta, "output"); }
+    if (event.delta && event.kind === "reasoning") { reasoningSummary += event.delta; onDelta(event.delta, "reasoning"); }
+    return data?.type === "response.completed" || data?.type === "response.done";
+  };
+  let done = false;
+  while (!done) {
+    const chunk = await reader.read();
+    buffer += decoder.decode(chunk.value || new Uint8Array(), {stream:!chunk.done});
+    const frames = buffer.split(/\r?\n\r?\n/);
+    buffer = frames.pop() || "";
+    for (const frame of frames) if (consume(frame)) done = true;
+    if (chunk.done) { if (buffer.trim()) consume(buffer); break; }
+  }
+  if (!content.trim()) throw publicError("AI_EMPTY_RESPONSE", "AI 服务返回了空结果", {}, 502);
+  return {ok:true, content:boundedText(content, MAX_RESPONSE_CHARS).trim(), reasoning_summary:boundedText(reasoningSummary, MAX_RESPONSE_CHARS).trim(), model, usage};
 }
 
 export async function requestAiChatStream(options: Parameters<typeof requestAiChatStreamOnce>[0], onDelta: Parameters<typeof requestAiChatStreamOnce>[1]): ReturnType<typeof requestAiChatStreamOnce> {
-  let lastError: any = null;
-  for (let attempt = 0; attempt < AI_MAX_ATTEMPTS; attempt += 1) {
-    let emitted = false;
-    try {
-      return await requestAiChatStreamOnce(options, (delta, kind) => {
-        emitted = true;
-        onDelta(delta, kind);
-      });
-    } catch (error: any) {
-      lastError = error;
-      // Once any provider output reached the UI, retrying would duplicate text.
-      if (options.signal?.aborted || emitted || !aiRetryableError(error) || attempt + 1 >= AI_MAX_ATTEMPTS) throw error;
-      await aiRetryDelay(attempt);
+  return aiRequest(options, async signal => {
+    let lastError: any = null;
+    for (let attempt = 0; attempt < AI_MAX_ATTEMPTS; attempt += 1) {
+      signal.throwIfAborted();
+      let emitted = false;
+      try {
+        return await requestAiChatStreamOnce({...options, signal}, (delta, kind) => {
+          emitted = true;
+          onDelta(delta, kind);
+        });
+      } catch (error: any) {
+        lastError = error;
+        // Once any provider output reached the UI, retrying would duplicate text.
+        if (signal.aborted || emitted || !aiRetryableError(error) || attempt + 1 >= AI_MAX_ATTEMPTS) throw error;
+        await aiRetryDelay(attempt, signal);
+      }
     }
-  }
-  throw lastError || publicError("AI_REQUEST_FAILED", "AI 请求失败", {}, 502);
+    throw lastError || publicError("AI_REQUEST_FAILED", "AI 请求失败", {}, 502);
+  });
 }
 
 export function publicAiSettings(value: any = {}) {

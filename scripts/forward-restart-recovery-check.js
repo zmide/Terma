@@ -30,6 +30,7 @@ function checkForwardIncidentNotifications() {
         }};
         if (id === "./config") return {DATA_DIR:dataDirectory};
         if (id === "./logs") return {appendSystemLog() {}};
+        if (id === "./shared/notification-id") return require(path.join(root, "dist", "shared", "notification-id.js"));
         return require(id);
       }
     });
@@ -104,6 +105,7 @@ async function checkStopAndRestorePolicy() {
   const context = vm.createContext({
     fs, path, DATA_DIR:directory, LOG_DIR:directory, RESTORE_STATE_FILE:path.join(directory,"forward-state.json"),
     forwardOperations:new Map(), ssh2Forwards:new Map(),
+    cancelForwardStarts:()=>[],
     healthMonitorTimer:null, healthMonitorBusy:false, healthMonitorTask:null,
     now:()=>++currentTime, pidRunning:()=>false, stopPid:()=>assert.fail("no process should be killed"),
     setInterval:callback => {tick = callback; return {unref(){}};}, clearInterval(){},
@@ -172,7 +174,7 @@ async function main() {
   assert.match(ssh, /await stopForwardRuntime\(id, \{ preserveRestoreState: true \}\)/, "starting a forward must wait for its previous listener to close");
   assert.match(ssh, /const forwardOperations = new Map\(\)/, "forward start/stop operations must be serialized per forward");
   assert.match(ssh, /async function stopConnectionForwards[\s\S]*await Promise\.all\(forwards\.map\(\(forward\) => stopForward\(forward\.id, options\)\)\)/, "connection-wide stop must await every listener close");
-  assert.match(ssh, /for \(const id of ssh2Forwards\.keys\(\)\)[\s\S]*stopConnectionForwards\(connectionId, options\)/, "shutdown must close in-memory listeners even after their database status changed");
+  assert.match(ssh, /\[\.\.\.ssh2Forwards\.keys\(\), \.\.\.cancelled\][\s\S]*stopConnectionForwards\(connectionId, options\)/, "shutdown must close in-memory listeners and uncommitted attempts even after their database status changed");
   assert.match(ssh2, /function closeForwardListener\([\s\S]*listener\.close\(finish\)/, "local listeners must expose an awaitable close operation");
   assert.match(ssh2, /const closeTask = null|let closeTask = null|let closeTask:/, "managed forward close must be idempotent");
   assert.doesNotMatch(ssh, /stopPid\(Number\(owner\.pid\)\)[\s\S]{0,200}Terma/i, "recovery must not kill processes merely because they are Terma");

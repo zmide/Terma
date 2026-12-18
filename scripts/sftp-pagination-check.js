@@ -544,9 +544,112 @@ async function runDirectoryCancellationChecks() {
   const onlyWaiter = new AbortController();
   const onlyRequest = __loadDirectorySnapshot(9902, "/cancelled", false, true, delayedReader, onlyWaiter.signal);
   onlyWaiter.abort();
+  const replacementRead = __loadDirectorySnapshot(9902, "/cancelled", false, true, delayedReader);
   await assert.rejects(onlyRequest, /aborted/);
-  await wait(5);
+  await assert.doesNotReject(replacementRead, "新的目录刷新不能复用已经取消但尚未释放的请求");
   assert.equal(readerAborted, true, "唯一等待者取消后必须中止底层目录读取");
+
+  readerAborted = false;
+  const invalidatedRead = __loadDirectorySnapshot(9903, "/mutation", false, true, delayedReader);
+  await wait(5);
+  invalidateRemoteDirectoryCache(9903);
+  const freshRead = __loadDirectorySnapshot(9903, "/mutation", false, true, async () => ({
+    path:"/mutation", entries:[{name:"remaining.txt", type:"file"}]
+  }));
+  const invalidatedResult = await invalidatedRead;
+  assert.deepEqual(invalidatedResult.entries.map(entry => entry.name), ["remaining.txt"],
+    "失效前的等待者必须取得新快照，防止下一页混用新旧目录");
+  assert.equal(readerAborted, false, "缓存失效不能把成功的文件操作变成目录请求失败");
+  await freshRead;
+  assert.deepEqual(__cachedDirectorySnapshot(9903, "/mutation")?.entries.map(entry => entry.name), ["remaining.txt"],
+    "失效前的目录读取不能覆盖删除后的新快照");
+  invalidateRemoteDirectoryCache(9903);
+
+  let releaseOldReader;
+  const ignoredAbort = new AbortController();
+  const staleReader = __loadDirectorySnapshot(9904, "/replaced", false, true, () => new Promise(resolve => {
+    releaseOldReader = resolve;
+  }), ignoredAbort.signal);
+  await wait(0);
+  ignoredAbort.abort();
+  await assert.rejects(staleReader, /aborted/);
+  const replacementResult = await __loadDirectorySnapshot(9904, "/replaced", false, true, async () => ({
+    path:"/replaced", entries:[{name:"replacement.txt", type:"file"}]
+  }));
+  releaseOldReader({path:"/replaced", entries:[{name:"stale.txt", type:"file"}]});
+  await wait(0);
+  assert.equal(__cachedDirectorySnapshot(9904, "/replaced"), replacementResult,
+    "忽略中止信号的旧读取完成后，不能覆盖替代请求的新缓存");
+  invalidateRemoteDirectoryCache(9904);
+
+  let finishFirstScan;
+  let scans = 0;
+  let directoryEntries = Array.from({length:202}, (_, index) => ({
+    name:`f${String(index).padStart(3, "0")}`, type:"file", size:1, mtime:1
+  }));
+  const mutationReader = async () => {
+    scans += 1;
+    const result = {path:"/paged", entries:directoryEntries};
+    if (scans === 1) await new Promise(resolve => { finishFirstScan = resolve; });
+    return result;
+  };
+  const firstPageRead = __loadDirectorySnapshot(9905, "/paged", false, true, mutationReader);
+  await wait(0);
+  directoryEntries = directoryEntries.filter(entry => entry.name !== "f005");
+  invalidateRemoteDirectoryCache(9905);
+  finishFirstScan();
+  const firstSnapshot = await firstPageRead;
+  const secondSnapshot = await __loadDirectorySnapshot(9905, "/paged", false, false, mutationReader);
+  const firstPage = paginateRemoteEntries(firstSnapshot.entries, {page:1, page_size:200});
+  const secondPage = paginateRemoteEntries(secondSnapshot.entries, {page:2, page_size:200});
+  const names = [...firstPage.entries, ...secondPage.entries].map(entry => entry.name);
+  assert.equal(scans, 2, "没有其他刷新者时，失效读取必须重新扫描目录");
+  assert.equal(names.length, 201);
+  assert.ok(names.includes("f200"), "删除发生在首页读取期间，后续分页不能遗漏仍存在的文件");
+  assert.ok(!names.includes("f005"), "重试结果不能继续返回已删除的文件");
+  assert.equal(firstSnapshot, secondSnapshot);
+  invalidateRemoteDirectoryCache(9905);
+
+  let changingReads = 0;
+  const changingDirectory = __loadDirectorySnapshot(9906, "/changing", false, true, async () => {
+    changingReads += 1;
+    await wait(0);
+    invalidateRemoteDirectoryCache(9906);
+    return {path:"/changing", entries:[]};
+  });
+  await assert.rejects(changingDirectory, error => {
+    assert.equal(error.code, "SFTP_DIRECTORY_CHANGED");
+    assert.equal(error.publicCode, "sftp_directory_changed");
+    assert.equal(error.statusCode, 409);
+    return true;
+  });
+  assert.equal(changingReads, 3, "持续写入时最多进行初次读取和两次重试");
+  assert.equal(__cachedDirectorySnapshot(9906, "/changing"), null);
+  invalidateRemoteDirectoryCache(9906);
+
+  let finishShell;
+  let failNative;
+  let shellReads = 0;
+  const shellReader = async () => {
+    shellReads += 1;
+    if (shellReads === 1) await new Promise(resolve => { finishShell = resolve; });
+    return {path:"/fallback", entries:[{name:"shell.txt", type:"file"}]};
+  };
+  const shellRead = __loadDirectorySnapshot(9907, "/fallback", false, true, shellReader);
+  await wait(0);
+  invalidateRemoteDirectoryCache(9907);
+  const nativeRead = __loadDirectorySnapshot(9907, "/fallback", false, true,
+    () => new Promise((_resolve, reject) => { failNative = reject; }));
+  const nativeRejected = assert.rejects(nativeRead, /Failure/);
+  await wait(0);
+  finishShell();
+  const shellResult = await shellRead;
+  assert.deepEqual(shellResult.entries.map(entry => entry.name), ["shell.txt"],
+    "兼容读取重试不能加入尚未完成的原生读取");
+  assert.equal(shellReads, 2);
+  failNative(new Error("Failure"));
+  await nativeRejected;
+  invalidateRemoteDirectoryCache(9907);
 }
 
 runDirectoryCancellationChecks()

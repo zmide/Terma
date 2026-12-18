@@ -78,11 +78,12 @@ export function createTaskWorkflow(port:TaskWorkflowPort) {
     try {
       execution=await executeMcp(key,call,options);
       result.output=execution.output||'';
-      result.status=execution.unsupported?port.tr('terminal:ai.mcp_unsupported',{tool:call.tool,defaultValue:`未执行：未发现或未启用工具 ${call.tool}`}):execution.called?port.tr('terminal:ai.completed',{defaultValue:'已完成'}):execution.denied?port.tr('terminal:ai.agent_denied',{defaultValue:'用户拒绝执行'}):result.status;
+      result.status=execution.unsupported?port.tr('terminal:ai.mcp_unsupported',{tool:call.tool,defaultValue:`未执行：未发现或未启用工具 ${call.tool}`}):execution.failed?port.tr('terminal:ai.task_failed',{defaultValue:'失败'}):execution.called?port.tr('terminal:ai.completed',{defaultValue:'已完成'}):execution.denied?port.tr('terminal:ai.agent_denied',{defaultValue:'用户拒绝执行'}):result.status;
     } catch(error) {
       result.status=error instanceof Error?error.message:port.tr('terminal:ai.agent_not_executed',{defaultValue:'未执行'});
     }
-    if(current()&&port.tasks.task(key,taskId)===task)port.tasks.completeAction(key,taskId,step,execution?.called?'success':execution?.denied?'needs-confirmation':'failed',execution?.called?'':result.status);
+    const success=execution?.called&&!execution.failed;
+    if(current()&&port.tasks.task(key,taskId)===task)port.tasks.completeAction(key,taskId,step,success?'success':execution?.denied?'needs-confirmation':'failed',success?'':result.status);
     return result;
   }
   function resume(key:string,taskId:string) {

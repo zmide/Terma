@@ -1,4 +1,5 @@
 import {applicationState} from '@/shared/application-state';
+import {isAndroidWorkspace, isMobileLayout} from '@/shared/browser-ui';
 import {tr} from '@/shared/i18n/workspace-bootstrap';
 import {terminalSessions, type TerminalSession} from '../terminal/terminal-session-state';
 import {terminalViewport} from '../terminal/terminal-viewport-service';
@@ -12,6 +13,7 @@ import {filesServices} from '../files/installed-services';
 import {activateTab, focusWorkspacePane} from '../workspace/workspace-dock-runtime';
 import {openTerminal} from '../terminal/terminal-page';
 import {notify} from '../efficiency/notification-actions';
+import {workspaceShell} from '../workspace/workspace-shell-controller';
 
 const storageKey = 'termaTerminalPanelV1';
 const text = (key: string, params?: Record<string, unknown>) => tr(`terminal:panel.${key}`, params);
@@ -137,13 +139,10 @@ export function createTerminalPanelRuntime() {
   function content(tab: PanelTab, element: HTMLElement) {
     const savedPane = model.findPaneForTab(tab.key), region = savedPane ? model.regionForPane(savedPane.id) : 'bottom';
     const layout = visibleLayout(region), pane = panelLayout.findPaneForTab(tab.key, layout);
-    const focused = panelLayout.leaves(layout).find(item => item.id === current().focusedPaneId)
-      || panelLayout.leaves(layout)[0];
     const shown = !document.hidden && model.state.preferences.visible
       && (!model.state.maximized || model.state.maximizedRegion === region)
       && (region === 'right' ? !model.state.collapsedRight.has(tab.key)
-        : (model.state.maximized || current().height > 28) && pane?.activeTabKey === tab.key)
-      && (region === 'right' || innerWidth > 760 || pane?.id === focused?.id);
+        : (model.state.maximized || current().height > 28) && pane?.activeTabKey === tab.key);
     contents.mount(tab, element, target(tab), Boolean(shown));
   }
   function paint() {
@@ -165,7 +164,8 @@ export function createTerminalPanelRuntime() {
       handle.setAttribute('aria-orientation', region === 'right' && innerWidth > 760 ? 'vertical' : 'horizontal');
       element.setAttribute('aria-label', text(region === 'bottom' ? 'title' : 'right_title'));
       element.dataset.theme = document.documentElement.dataset.theme;
-      const port: PanelViewPort = {text, target, visibleKinds, content, focus, release, tools: contents.controls, resize: (event, id) => resize(event, id, region),
+      const port: PanelViewPort = {text, target, visibleKinds, content, focus, release, tools: contents.controls,
+        canSplit: contents.canSplit, split: contents.split, resize: (event, id) => resize(event, id, region),
         toggle: region === 'right' ? model.returnRight : () => toggle(), restore: model.restore,
         drag: tabDrag.begin, suppressClick: tabDrag.suppressClick,
         dock: () => {
@@ -229,9 +229,44 @@ export function createTerminalPanelRuntime() {
   }
   function toggle(key = '') {
     context();
+    if (isAndroidWorkspace() && isMobileLayout() && (!model.state.preferences.visible ||
+        !document.getElementById('content')?.classList.contains('mobile-show'))) {
+      revealAndroidPanel();
+      model.publish();
+      return;
+    }
     if (key && key === applicationState.activeTabKey && terminalSessions.has(key)) contextKey = key;
     model.state.preferences.visible = !model.state.preferences.visible;
     model.publish();
+  }
+  function revealAndroidPanel() {
+    workspaceShell.showMobileWorkspace();
+    if (innerWidth <= 760) {
+      model.state.maximized = false;
+      current().height = bounded(Math.round((shell?.clientHeight || innerHeight) / 2),
+        ...panelLimits.height, 220);
+    }
+    model.state.preferences.visible = true;
+  }
+  function openAndroidTerminal() {
+    if (document.documentElement.dataset.termaDistribution !== 'android') return;
+    const tab = current().tabs.find(tab => tab.kind === 'terminal');
+    if (!tab) return;
+    let pane = model.findPaneForTab(tab.key);
+    if (!pane) return;
+    if (innerWidth <= 760) {
+      // The global shortcut opens alongside the current workspace, even if the
+      // previous panel was maximized or docked to the side.
+      if (model.regionForPane(pane.id) !== 'bottom') {
+        model.dock(tab.key, 'bottom');
+        pane = model.findPaneForTab(tab.key);
+        if (!pane) return;
+      }
+    }
+    revealAndroidPanel();
+    const region = model.regionForPane(pane.id);
+    model.activate(pane.id, tab.key);
+    model.publish(); focus(tab, pane.id, region);
   }
   function visibility() {
     // Background documents may suspend animation frames; stop network work immediately.
@@ -241,6 +276,7 @@ export function createTerminalPanelRuntime() {
   const events = ['terma:workspace-target-changed', 'terma:terminal-toolbar-ready', 'terma:language-changed'];
   events.forEach(name => window.addEventListener(name, context));
   window.addEventListener('resize', refresh);
+  window.addEventListener('terma:android-open-terminal', openAndroidTerminal);
   document.addEventListener('visibilitychange', visibility);
   const unsubscribe = terminalDirectory.subscribe(refresh);
   const theme = new MutationObserver(refresh);
@@ -250,6 +286,7 @@ export function createTerminalPanelRuntime() {
     dispose() {
       disposed = true; if (frame) cancelAnimationFrame(frame); dragging?.(); tabDrag.dispose();
       events.forEach(name => window.removeEventListener(name, context)); window.removeEventListener('resize', refresh);
+      window.removeEventListener('terma:android-open-terminal', openAndroidTerminal);
       document.removeEventListener('visibilitychange', visibility);
       unsubscribe(); theme.disconnect(); contents.dispose();
       if (host) releasePanel(host);

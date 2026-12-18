@@ -28,6 +28,8 @@ const { isHostTrustError, systemHostKeyArgs } = require("./ssh-host-trust");
 const { allowedIdentityPath, assertAllowedIdentityPath, looksLikePrivateKeyData } = require("./identity-path");
 const { ensurePrivateDirectory, ensurePrivateFile } = require("./storage-permissions");
 const { formatRemoteEndpoint } = require("./remote-host");
+const {ownForwardStart, cancelForwardStarts} = require("./services/forward-start-service");
+const {authenticationError} = require("./services/ssh-interactive-auth-service");
 
 const RESTORE_STATE_FILE = path.join(DATA_DIR, "forward-state.json");
 let healthMonitorTimer: any = null;
@@ -879,18 +881,27 @@ async function killPortOwner(pid, port, host) {
   return { ok: true, port: targetPort, process: owner };
 }
 
-async function startForward(id) {
-  return startForwardInternal(id, {});
+async function startForward(id, options: any = {}) {
+  return startForwardInternal(id, options);
 }
 
 async function startForwardInternal(id, options: any = {}) {
-  return enqueueForwardOperation(id, () => performStartForwardInternal(id, options));
+  const owner = ownForwardStart([Number(id)], options.signal);
+  try {
+    return await enqueueForwardOperation(id, () => {
+      owner.check();
+      return performStartForwardInternal(id, {...options, signal:owner.signal});
+    });
+  } finally {owner.release();}
 }
 
 async function performStartForwardInternal(id, options: any = {}) {
+  const check = () => {if (options.signal?.aborted) throw authenticationError("SSH_INTERACTIVE_AUTH_CANCELLED");};
+  check();
   const forward = getForward(id);
   const connection = getConnection(forward.connection_id);
   await stopForwardRuntime(id, { preserveRestoreState: true });
+  check();
   if (["local", "socks"].includes(forward.mode)) {
     let usage = await diagnosePortUsage(forward.bind_host, forward.bind_port);
     if (usage.occupied && options.cleanupSshPortOwner) {
@@ -907,6 +918,7 @@ async function performStartForwardInternal(id, options: any = {}) {
         usage = await diagnosePortUsage(forward.bind_host, forward.bind_port);
       }
     }
+    check();
     if (usage.occupied) {
       const details = usage.processes.length
         ? usage.processes.map((item) => `${item.name} PID ${item.pid}${item.path ? `\n${item.path}` : ""}`).join("\n")
@@ -926,6 +938,7 @@ async function performStartForwardInternal(id, options: any = {}) {
     let managed;
     try {
       managed = await startPasswordForward(connection, forward, {
+        authenticate:options.authenticate, confirmHost:options.confirmHost, signal:options.signal,
         onError: (error) => {
           if (ssh2Forwards.get(Number(id)) !== managed) return;
           const message = diagnoseSshError(error.message || "内置 SSH 转发连接已断开").display;
@@ -944,6 +957,7 @@ async function performStartForwardInternal(id, options: any = {}) {
           run("UPDATE connection_forwards SET status='failed', pid=NULL, last_error=?, updated_at=? WHERE id=?", ["内置 SSH 连接已关闭", now(), Number(id)]);
         }
       });
+      check();
       ssh2Forwards.set(Number(id), managed);
       run("UPDATE connection_forwards SET pid=NULL, status='running', restore=1, started_at=?, reconnect_count=0, last_error=NULL, updated_at=? WHERE id=?", [now(), now(), Number(id)]);
       setRestoreConnection(forward.connection_id, true);
@@ -956,6 +970,10 @@ async function performStartForwardInternal(id, options: any = {}) {
       return;
     } catch (error) {
       try { await managed?.close(); } catch {}
+      if (options.signal?.aborted || String(error?.code || "").startsWith("SSH_INTERACTIVE_AUTH_")) {
+        await stopForwardRuntime(id);
+        throw options.signal?.aborted ? authenticationError("SSH_INTERACTIVE_AUTH_CANCELLED") : error;
+      }
       if (isHostTrustError(error)) throw error;
       const display = diagnoseSshError(error.message || "内置 SSH 转发启动失败").display;
       run("UPDATE connection_forwards SET status='failed', pid=NULL, last_error=?, updated_at=? WHERE id=?", [display, now(), Number(id)]);
@@ -966,10 +984,11 @@ async function performStartForwardInternal(id, options: any = {}) {
         message: `${forwardNotifyLabel(connection, forward)}\n${display}`,
         action: { view: "forwards", connection_id: connection.id, forward_id: Number(id) }
       });
-      throw new Error(display);
+      throw Object.assign(new Error(display), typeof error?.code === "string" ? {code:error.code} : {});
     }
   }
   await ensureConnectionHostTrusted(connection);
+  check();
   fs.mkdirSync(LOG_DIR, { recursive: true });
   const logPath = path.join(LOG_DIR, `forward-${id}.log`);
   const log = fs.openSync(logPath, "a");
@@ -977,6 +996,11 @@ async function performStartForwardInternal(id, options: any = {}) {
   const child = spawn(SSH_BIN, buildForwardCommand(connection, forward), { detached: true, stdio: ["ignore", log, log] });
   child.unref();
   await new Promise((resolve) => setTimeout(resolve, 900));
+  if (options.signal?.aborted) {
+    stopPid(child.pid);
+    await stopForwardRuntime(id);
+    check();
+  }
   const running = pidRunning(child.pid);
   run(
     "UPDATE connection_forwards SET pid=?, status=?, restore=?, started_at=?, reconnect_count=?, last_error=NULL, updated_at=? WHERE id=?",
@@ -1023,22 +1047,30 @@ function connectionForwards(connectionId) {
 async function startConnectionForwards(connectionId, options: any = {}) {
   const forwards = connectionForwards(connectionId);
   if (!forwards.length) throw new Error("该连接没有转发配置");
-  await stopConnectionForwards(connectionId, { preserveRestoreState: true });
-  const errors = [];
-  for (const forward of forwards) {
-    try {
-      await startForwardInternal(forward.id, options);
-    } catch (error) {
-      if (isHostTrustError(error)) throw error;
-      errors.push(`${forward.mode} ${forward.bind_host}:${forward.bind_port}：${error.message}`);
+  const owner = ownForwardStart(forwards.map(forward => Number(forward.id)), options.signal);
+  try {
+    owner.check();
+    await Promise.all(forwards.map(forward => enqueueForwardOperation(forward.id,
+      () => stopForwardRuntime(forward.id, {preserveRestoreState:true}))));
+    owner.check();
+    const errors = [];
+    for (const forward of forwards) {
+      try {
+        owner.check();
+        await startForwardInternal(forward.id, {...options, signal:owner.signal});
+      } catch (error) {
+        if (owner.signal.aborted || String(error?.code || "").startsWith("SSH_INTERACTIVE_AUTH_")) throw error;
+        if (isHostTrustError(error)) throw error;
+        errors.push(`${forward.mode} ${forward.bind_host}:${forward.bind_port}：${error.message}`);
+      }
     }
-  }
-  const running = connectionForwards(connectionId).filter((forward) => ssh2Forwards.has(Number(forward.id)) || (forward.pid && pidRunning(forward.pid)));
-  if (running.length && options.recordState !== false) setRestoreConnection(connectionId, true);
-  if (errors.length) {
-    if (!running.length) setRestoreConnection(connectionId, false);
-    throw new Error(errors.join("\n\n"));
-  }
+    const running = connectionForwards(connectionId).filter((forward) => ssh2Forwards.has(Number(forward.id)) || (forward.pid && pidRunning(forward.pid)));
+    if (running.length && options.recordState !== false) setRestoreConnection(connectionId, true);
+    if (errors.length) {
+      if (!running.length) setRestoreConnection(connectionId, false);
+      throw new Error(errors.join("\n\n"));
+    }
+  } finally {owner.release();}
 }
 
 async function enqueueForwardOperation(id, operation) {
@@ -1072,6 +1104,7 @@ async function stopForwardRuntime(id, options: any = {}) {
 }
 
 async function stopForward(id, options: any = {}) {
+  cancelForwardStarts([Number(id)]);
   return enqueueForwardOperation(id, () => stopForwardRuntime(id, options));
 }
 
@@ -1118,9 +1151,10 @@ async function stopConnectionForwards(connectionId, options: any = {}) {
 }
 
 async function stopAllForwards(options: any = {}) {
+  const cancelled = cancelForwardStarts();
   const rows = all("SELECT DISTINCT connection_id FROM connection_forwards WHERE pid IS NOT NULL OR restore=1 OR status IN ('running', 'reconnecting', 'failed')");
   const connectionIds = new Set(rows.map((row) => Number(row.connection_id)));
-  for (const id of ssh2Forwards.keys()) {
+  for (const id of new Set([...ssh2Forwards.keys(), ...cancelled])) {
     try { connectionIds.add(Number(getForward(id).connection_id)); } catch {}
   }
   await Promise.all([...connectionIds].map((connectionId) => stopConnectionForwards(connectionId, options)));

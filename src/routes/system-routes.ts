@@ -1,5 +1,7 @@
 import { IncomingMessage, ServerResponse } from "node:http";
 import { URL } from "node:url";
+import {requireAndroidLocalHardwareRequest} from "../infrastructure/android-local-request";
+import { normalizeNotificationId } from "../shared/notification-id";
 
 interface SystemRouteDependencies {
   aboutInfo(): any;
@@ -7,7 +9,7 @@ interface SystemRouteDependencies {
   getDesktopIntegration(): any;
   getStartupStatus(): any;
   isDesktopRequest(request: IncomingMessage): boolean;
-  listNotifications(since: number, language?: string): any[];
+  listNotifications(since: number | string, language?: string): any[];
   listSerialPorts(): Promise<any>;
   readJson(request: IncomingMessage): Promise<any>;
   runtimeDiagnostics(): any;
@@ -38,10 +40,11 @@ export async function handleSystemRoutes(
     const language = ["zh-CN", "en-US"].includes(String(url.searchParams.get("language") || ""))
       ? String(url.searchParams.get("language"))
       : "zh-CN";
-    dependencies.sendJson(response, dependencies.listNotifications(Number(url.searchParams.get("since") || 0), language));
+    dependencies.sendJson(response, dependencies.listNotifications(normalizeNotificationId(url.searchParams.get("since") || 0), language));
     return true;
   }
-  if (method === "GET" && pathname === "/api/serial/ports") {
+  if ((method === "GET" || method === "POST") && pathname === "/api/serial/ports") {
+    requireAndroidLocalHardwareRequest(request);
     dependencies.sendJson(response, await dependencies.listSerialPorts());
     return true;
   }

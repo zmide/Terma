@@ -1,3 +1,5 @@
+import {withRequestCancellation} from '../../shared/api/request-cancellation';
+
 export interface McpTool {
   serverId:string;
   serverName:string;
@@ -10,7 +12,7 @@ export interface McpTool {
 export interface McpContext {source:'mcp-tools';title:string;text:string}
 export interface McpCatalog {contexts:McpContext[];tools:McpTool[];expiresAt:number}
 export interface McpCall {server:string;tool:string;arguments:Record<string,unknown>;requiresApproval?:boolean;key?:string}
-export interface McpResult {called:boolean;unsupported?:boolean;denied?:boolean;output:string;server:string;tool:string}
+export interface McpResult {called:boolean;failed?:boolean;unsupported?:boolean;denied?:boolean;output:string;server:string;tool:string}
 export interface McpPort {
   request(path:string,options?:Record<string,unknown>,signal?:AbortSignal):Promise<any>;
   now():number;
@@ -38,6 +40,10 @@ function normalizeTool(server:any,tool:any):McpTool|null {
 }
 export function createMcpService(port:McpPort){
   let catalog:McpCatalog={contexts:[],tools:[],expiresAt:0};
+  async function request(path:string,options:Record<string,unknown>,signal?:AbortSignal) {
+    return withRequestCancellation('mcp',signal,port.request,headers =>
+      port.request(path,{...options,headers:{...(options.headers as Record<string,string>||{}),...headers}},signal));
+  }
   async function discover(signal?:AbortSignal):Promise<McpCatalog>{
     if(catalog.expiresAt>port.now())return catalog;
     const result=await port.request('/api/ai/mcp/servers',{},signal);
@@ -47,7 +53,7 @@ export function createMcpService(port:McpPort){
       if(signal?.aborted)throw new DOMException('Aborted','AbortError');
       try{
         let discovered=Array.isArray(server.tools)?server.tools.slice(0,64):[];
-        if(!discovered.length){const response=await port.request(`/api/ai/mcp/servers/${encodeURIComponent(text(server.id,160))}/discover`,{method:'POST',body:'{}'},signal);discovered=Array.isArray(response?.tools)?response.tools.slice(0,64):[];}
+        if(!discovered.length){const response=await request(`/api/ai/mcp/servers/${encodeURIComponent(text(server.id,160))}/discover`,{method:'POST',body:'{}'},signal);discovered=Array.isArray(response?.tools)?response.tools.slice(0,64):[];}
         const normalized:McpTool[]=[];for(const raw of discovered){const tool=normalizeTool(server,raw);if(tool&&normalized.every(item=>item.name!==tool.name))normalized.push(tool);}
         if(!normalized.length)continue;
         tools.push(...normalized);
@@ -60,8 +66,11 @@ export function createMcpService(port:McpPort){
   async function call(call:McpCall,signal?:AbortSignal):Promise<McpResult>{
     const server=text(call?.server,160).trim(),tool=toolName(call?.tool),args=object(call?.arguments);
     if(!server||!tool)return {called:false,unsupported:true,output:'',server,tool};
-    const result=await port.request('/api/ai/mcp/call',{method:'POST',body:JSON.stringify({server_id:server,tool,arguments:args})},signal);
-    return {called:result?.called===true,unsupported:result?.unsupported===true,denied:result?.denied===true,output:text(result?.output,100000),server,tool};
+    const result=await request('/api/ai/mcp/call',{method:'POST',body:JSON.stringify({server_id:server,tool,arguments:args})},signal);
+    const standard=Array.isArray(result?.content);
+    return {called:standard||result?.called===true,failed:result?.isError===true||result?.failed===true,
+      unsupported:result?.unsupported===true,denied:result?.denied===true,
+      output:text(standard?JSON.stringify(result,null,2):result?.output,100000),server,tool};
   }
   function clear(){catalog={contexts:[],tools:[],expiresAt:0};}
   return {catalog:discover,contexts:async(signal?:AbortSignal)=>(await discover(signal)).contexts,tools:()=>catalog.tools.slice(),searchIntent,searchTopic,projectLookup,searchQuery,projectContext,searchCall:(prompt:unknown)=>searchCall(prompt,catalog.tools),call,clear,dispose:clear};

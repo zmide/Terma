@@ -24,7 +24,11 @@ async function runSftpTransferUiScenario({ browser, execute, check, shot }) {
       if(url==='/api/sftp/download-settings')return {delivery_mode:c.deliveryMode||'browser',effective_directory:'C:/Downloads/Transfer fixture'};
       if(url.endsWith('/upload-plan'))return {items:[{name:'fixture.txt',exists:c.mode==='conflict'}]};
       if(url.endsWith('/mkdir'))return {ok:true};
-      if(url.endsWith('/upload-job'))return {id:'transfer-upload-'+c.requests.length,type:'upload',connection_id:7,connection_name:'Transfer fixture',remote_path:'/var/data/fixture.txt',status:'running',phase:'receiving',size:8,transferred:0,can_cancel:true};
+      if(url.endsWith('/download-batch/seal'))return {ok:true,total:c.requests.filter(r=>r.url.endsWith('/download-batch/seal')).at(-1).body.notification_total};
+      if(url.endsWith('/upload-job')){
+        if(c.mode==='preparing'&&c.requests.filter(r=>r.url.endsWith('/upload-job')).length===43)await new Promise(resolve=>c.releaseQueue=resolve);
+        return {id:'transfer-upload-'+c.requests.length,type:'upload',connection_id:7,connection_name:'Transfer fixture',remote_path:'/var/data/fixture.txt',status:'running',phase:'receiving',size:8,transferred:0,can_cancel:true};
+      }
       if(url.endsWith('/download')||url.endsWith('/download-batch'))return {id:'transfer-download-'+c.requests.length,type:'download',connection_id:7,connection_name:'Transfer fixture',remote_path:'/var/data/fixture.txt',status:'running',phase:'downloading',resume_supported:true,can_pause:true,size:16,transferred:4,delivery_mode:'browser'};
       const action=url.split('/').pop(),job=c.jobs.find(j=>url.includes(encodeURIComponent(j.id)));
       if(['cancel','pause','resume'].includes(action)&&job){
@@ -54,6 +58,28 @@ async function runSftpTransferUiScenario({ browser, execute, check, shot }) {
   for (const theme of ['light', 'dark']) for (const language of ['zh-CN', 'en-US']) {
     const name = `transfer-${language}-${theme}`;
     await execute(`applyTheme('${theme}');await setTermaLanguage('${language}',{render:false});`);
+    await execute(`
+      const c=window.__sftpTransferFixture;c.reset();c.mode='preparing';window.termaSftpTaskWorkspace.runtime.close();
+      const css=document.createElement('style');css.dataset.uploadPreparationFixture='';css.textContent='body.sftp-vue-visual-test #toast{visibility:visible!important;z-index:10001!important}';document.head.append(css);
+      const entries=Array.from({length:150},(_,i)=>({kind:'file',webkitGetAsEntry:()=>({name:'batch-'+i+'.txt',isFile:true,file:resolve=>{
+        const done=()=>resolve(new File(['fixture!'],'batch-'+i+'.txt',{lastModified:1}));if(i===0)c.finishCollection=done;else done();
+      }})}));
+      c.pending=window.termaSftpDragWorkspace.events.drop({dataTransfer:{types:['Files'],items:entries},preventDefault(){},stopPropagation(){}},c.key);
+    `);
+    await check(`${name} drop notice exists before collection finishes`, `document.querySelector('#toast .toast-progress .toast-copy strong')?.textContent===tr('sftp:transfer.upload_preparing')&&document.querySelector('#toast .toast-progress .toast-copy span')?.textContent===tr('sftp:transfer.upload_collecting')&&window.__sftpTransferFixture.requests.length===0`);
+    const preparationShot = async suffix => {
+      await check(`${name} ${suffix} preparation notice visible and unobstructed`, `(()=>{const n=document.querySelector('#toast .toast-progress'),r=n?.getBoundingClientRect();return !!n&&n.checkVisibility()&&r.left>=0&&r.right<=innerWidth+1&&r.top>=0&&r.bottom<=innerHeight+1&&n.contains(document.elementFromPoint(r.left+Math.min(r.width/2,50),r.top+r.height/2))&&n.scrollWidth<=n.clientWidth+1})()`);
+      await shot(`${name}-upload-preparation-${suffix}`);
+    };
+    await preparationShot('collecting');
+    await execute(`const c=window.__sftpTransferFixture;c.finishCollection();await new Promise(resolve=>setTimeout(resolve,50));`);
+    await check(`${name} 150 file queue reports progress before first body`, `document.querySelector('#toast .toast-progress .toast-copy span')?.textContent===tr('sftp:transfer.upload_queueing',{completed:42,total:150})&&window.__sftpTransferFixture.bodies.length===0&&typeof window.__sftpTransferFixture.releaseQueue==='function'`);
+    await preparationShot('queueing');
+    await execute(`document.querySelector('#toast .toast-progress button').focus();window.__sftpTransferFixture.focus=document.activeElement;await setTermaLanguage('${language==='zh-CN'?'en-US':'zh-CN'}',{render:false});`);
+    await check(`${name} preparation translates live and keeps focus and queue`, `document.activeElement===window.__sftpTransferFixture.focus&&document.querySelector('#toast .toast-progress .toast-copy span')?.textContent===tr('sftp:transfer.upload_queueing',{completed:42,total:150})&&document.querySelectorAll('#toast .toast-progress').length===1`);
+    await execute(`await setTermaLanguage('${language}',{render:false});const c=window.__sftpTransferFixture;c.runtime.state.path='/changed-during-preparation';c.releaseQueue();await c.pending;`);
+    await check(`${name} stale preparation cancels pending tasks and removes notice`, `document.querySelectorAll('#toast .toast-progress').length===0&&window.__sftpTransferFixture.requests.filter(r=>r.url.endsWith('/cancel')).length===43&&window.__sftpTransferFixture.bodies.length===0`);
+    await execute(`document.querySelector('style[data-upload-preparation-fixture]').remove();window.__sftpTransferFixture.reset();`);
     await runSftpPickerUiScenario({browser,execute,check,shot},name);
     await execute(`applyTheme('${theme}');await setTermaLanguage('${language}',{render:false});const f=window.__sftpVueFixture,c=window.__sftpTransferFixture;window.termaSftpViews.refresh(f.key,f.options);c.reset();c.beginUpload();await new Promise(resolve=>setTimeout(resolve,40));`);
     await check(`${name} upload conflict translated and bounded`, `(()=>{const card=document.querySelector('#modal .modal-card'),r=card?.getBoundingClientRect();return !!card&&card.textContent.includes(tr('sftp:transfer.choose_upload_behavior'))&&[...card.querySelectorAll('button')].every(b=>{const q=b.getBoundingClientRect();return q.left>=0&&q.right<=innerWidth&&b.scrollWidth<=b.clientWidth+1})})()`);

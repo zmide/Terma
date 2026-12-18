@@ -13,6 +13,8 @@ const {
   DEFAULT_SFTP_BACKGROUND_STATUS_POLL_INTERVAL_MS,
   DEFAULT_VNC_LOCAL_IMAGE_POLL_INTERVAL_MS,
   DEFAULT_VNC_REMOTE_IMAGE_POLL_INTERVAL_MS,
+  DEFAULT_HOST_PERFORMANCE_REFRESH_INTERVAL_MS,
+  DEFAULT_HOST_PERFORMANCE_HISTORY_RETENTION_HOURS,
   DEFAULT_TERMINAL_SETTINGS,
   DEFAULT_AI_SETTINGS,
   DEFAULT_WORKSPACE_TOOLBAR_PLACEMENT,
@@ -206,6 +208,8 @@ async function main() {
     sftp_background_status_poll_interval_ms: DEFAULT_SFTP_BACKGROUND_STATUS_POLL_INTERVAL_MS,
     vnc_local_image_poll_interval_ms: DEFAULT_VNC_LOCAL_IMAGE_POLL_INTERVAL_MS,
     vnc_remote_image_poll_interval_ms: DEFAULT_VNC_REMOTE_IMAGE_POLL_INTERVAL_MS,
+    host_performance_refresh_interval_ms: DEFAULT_HOST_PERFORMANCE_REFRESH_INTERVAL_MS,
+    host_performance_history_hours: DEFAULT_HOST_PERFORMANCE_HISTORY_RETENTION_HOURS,
     listen_hosts: ["127.0.0.1", "127.0.0.2"],
     listen_port: 8123,
     sftp_recycle_bin_enabled: false,
@@ -237,6 +241,18 @@ async function main() {
     ai: {...DEFAULT_AI_SETTINGS}
   });
   assert.equal(normalizeRuntimeSettings({ sftp_recycle_bin_enabled: true }).sftp_recycle_bin_enabled, true);
+  assert.equal(DEFAULT_HOST_PERFORMANCE_REFRESH_INTERVAL_MS, 1000, "performance refresh defaults to one second");
+  for (const interval of [1000, 2000, 5000, 10000, 30000])
+    assert.equal(normalizeRuntimeSettings({host_performance_refresh_interval_ms:interval}).host_performance_refresh_interval_ms, interval);
+  for (const invalid of [500, 1500, 60000, "fast", 1.5])
+    assert.throws(() => normalizeRuntimeSettings({host_performance_refresh_interval_ms:invalid}), /主机性能刷新间隔/);
+  assert.equal(normalizeRuntimeSettings({}, {host_performance_refresh_interval_ms:5000}).host_performance_refresh_interval_ms, 5000);
+  assert.equal(DEFAULT_HOST_PERFORMANCE_HISTORY_RETENTION_HOURS, 2, "performance history defaults to two hours");
+  for (const hours of [1, 2, 4, 8, 12, 24])
+    assert.equal(normalizeRuntimeSettings({host_performance_history_hours:hours}).host_performance_history_hours, hours);
+  for (const invalid of [0, 3, 48, "forever", 1.5])
+    assert.throws(() => normalizeRuntimeSettings({host_performance_history_hours:invalid}), /主机性能趋势保留时长/);
+  assert.equal(normalizeRuntimeSettings({}, {host_performance_history_hours:8}).host_performance_history_hours, 8);
   assert.equal(normalizeRuntimeSettings({}, { sftp_recycle_bin_enabled: true }).sftp_recycle_bin_enabled, true);
   assert.equal(normalizeRuntimeSettings({ sftp_floating_progress_enabled: false }).sftp_floating_progress_enabled, false);
   assert.equal(normalizeRuntimeSettings({}, { sftp_floating_progress_enabled: false }).sftp_floating_progress_enabled, false);
@@ -574,6 +590,8 @@ async function main() {
         sftp_background_status_poll_interval_ms:18000,
         vnc_local_image_poll_interval_ms:4000,
         vnc_remote_image_poll_interval_ms:3000
+        ,host_performance_refresh_interval_ms:5000
+        ,host_performance_history_hours:4
       })
     });
     assert.equal(generalSaved.response.ok, true);
@@ -585,9 +603,17 @@ async function main() {
     assert.equal(generalSaved.body.saved.sftp_background_status_poll_interval_ms, 18000);
     assert.equal(generalSaved.body.saved.vnc_local_image_poll_interval_ms, 4000);
     assert.equal(generalSaved.body.saved.vnc_remote_image_poll_interval_ms, 3000);
+    assert.equal(generalSaved.body.saved.host_performance_refresh_interval_ms, 5000);
+    assert.equal(generalSaved.body.saved.host_performance_history_hours, 4);
     assert.equal(generalSaved.body.saved.sftp_recycle_bin_enabled, false);
     assert.equal(generalSaved.body.saved.sftp_floating_progress_enabled, false);
     console.log("PASS workspace restore and SFTP open limit save independently");
+    const otherSaved = await request(base, "/api/runtime-settings", {method:"PUT", body:JSON.stringify({desktop_notifications_enabled:false})});
+    assert.equal(otherSaved.body.saved.host_performance_refresh_interval_ms, 5000, "unrelated saves preserve the performance interval");
+    assert.equal(otherSaved.body.saved.host_performance_history_hours, 4, "unrelated saves preserve the performance history window");
+    const reread = await request(base, "/api/runtime-settings");
+    assert.equal(reread.body.saved.host_performance_refresh_interval_ms, 5000, "the interval survives a fresh read");
+    assert.equal(reread.body.saved.host_performance_history_hours, 4, "the history window survives a fresh read");
 
     const workspaceSaved = await request(base, "/api/runtime-settings", {
       method: "PUT",

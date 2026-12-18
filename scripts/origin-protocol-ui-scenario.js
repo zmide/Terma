@@ -219,9 +219,14 @@ async function settingsScenario(options) {
     };
     control.click();await savePolicy();
     const persistedOff=(await previous.api('/api/security')).origin_protocol_check_enabled===false;
+    const savedChoice = {model:securitySettings.origin_protocol_check_enabled,fixture:fixtureSettings.origin_protocol_check_enabled,
+      checked:$('securityOriginProtocolCheck').checked};
     await window.termaSettingsViews.render();refreshIcons();
     await new Promise(resolve=>setTimeout(resolve,50));
     const restoredChoice=$('securityOriginProtocolCheck').checked===false;
+    if (!restoredChoice) throw new Error('Origin protocol readback differs: '+JSON.stringify({savedChoice,
+      model:securitySettings.origin_protocol_check_enabled,fixture:fixtureSettings.origin_protocol_check_enabled,
+      checked:$('securityOriginProtocolCheck').checked}));
     $('securityOriginProtocolCheck').click();await savePolicy();
     const persistedOn=(await previous.api('/api/security')).origin_protocol_check_enabled===true;
     const label=$('securityOriginProtocolCheck').closest('label');

@@ -9,6 +9,8 @@ interface ApplicationLifecyclePort {
   document: Document;
   desktop(): ApplicationDesktopEvents | undefined;
   refreshTerminals(): unknown;
+  resumeDisconnectedTerminals?(): unknown;
+  resumeDisconnectedForwards?(): unknown;
   syncVncClipboard(): unknown;
   openRemoteProfile(id: number): boolean;
   notifyDragError(message: string): void;
@@ -19,6 +21,8 @@ export function createApplicationLifecycleService(port: ApplicationLifecyclePort
   let resumeTimer: ReturnType<typeof setTimeout> | undefined;
   let clipboardTimer: ReturnType<typeof setTimeout> | undefined;
   let profileTimer: ReturnType<typeof setTimeout> | undefined;
+  let forwardRecoveryTimer: ReturnType<typeof setTimeout> | undefined;
+  let forwardRecoveryRunning = false;
   let frame: number | undefined;
   let desktopBound = false, desktopRevision = 0;
   const pendingProfiles = new Set<number>();
@@ -39,6 +43,21 @@ export function createApplicationLifecycleService(port: ApplicationLifecyclePort
     if (frame !== undefined) port.window.cancelAnimationFrame(frame);
     resumeTimer = clipboardTimer = undefined;
     frame = undefined;
+  }
+
+  function resumeNetworkForwards() {
+    if (!active || !port.resumeDisconnectedForwards || forwardRecoveryRunning ||
+        forwardRecoveryTimer !== undefined) return;
+    const current = revision;
+    forwardRecoveryTimer = setTimeout(() => {
+      forwardRecoveryTimer = undefined;
+      if (!active || current !== revision) return;
+      forwardRecoveryRunning = true;
+      attempt('forward-network-recovery', async () => {
+        try { await port.resumeDisconnectedForwards?.(); }
+        finally { forwardRecoveryRunning = false; }
+      });
+    }, 1000);
   }
 
   function scheduleResume() {
@@ -114,6 +133,8 @@ export function createApplicationLifecycleService(port: ApplicationLifecyclePort
     active = false;
     revision++;
     cancelResume();
+    clearTimeout(forwardRecoveryTimer);
+    forwardRecoveryTimer = undefined;
     clearTimeout(profileTimer);
     profileTimer = undefined;
     pendingProfiles.clear();
@@ -142,6 +163,11 @@ export function createApplicationLifecycleService(port: ApplicationLifecyclePort
       if(data && typeof data==='object' && 'type' in data && data.type==='terma:remote-profile-settings' && 'profileId' in data) queueProfile(data.profileId);
     });
     listen(port.window, 'focus', scheduleResume);
+    listen(port.window, 'terma:android-network-available', () => {
+      if (!active) return;
+      attempt('terminal-network-recovery', () => port.resumeDisconnectedTerminals?.());
+      resumeNetworkForwards();
+    });
     listen(port.window, 'pageshow', resume);
     listen(port.window, 'pagehide', suspend);
     listen(port.document, 'visibilitychange', () => { if (!port.document.hidden) scheduleResume(); });
@@ -157,7 +183,8 @@ export function createApplicationLifecycleService(port: ApplicationLifecyclePort
   return {
     start, scheduleResume, suspend, resume, dispose,
     status: () => ({active, bound, desktopBound, pendingProfiles: pendingProfiles.size,
-      timers: Number(resumeTimer !== undefined) + Number(clipboardTimer !== undefined) + Number(profileTimer !== undefined),
+      timers: Number(resumeTimer !== undefined) + Number(clipboardTimer !== undefined) + Number(profileTimer !== undefined) +
+        Number(forwardRecoveryTimer !== undefined),
       framePending: frame !== undefined, lastFailure})
   };
 }

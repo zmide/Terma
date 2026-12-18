@@ -49,6 +49,8 @@ export function createWorkspaceToolbarPlacement(port: PlacementPort, doc: Docume
     const toolbarKind = kind || port.tabKind(tabKey) || "";
     const mode = port.panes().length > 1 ? "split" : "unsplit";
     const placement = port.settings()?.[mode]?.[toolbarKind];
+    // Desktop toolbars keep the chosen location as the header changes size.
+    // Their existing horizontal scrollers handle limited space.
     return placement === "tab" ? "tab" : "header";
   }
 

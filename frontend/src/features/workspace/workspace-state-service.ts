@@ -1,4 +1,5 @@
 import {workspaceServices} from '@/features/workspace/installed-services';
+import {isDeferredConnectionTab} from '@/shared/browser-ui';
 import {tr} from '@/shared/i18n/workspace-bootstrap';
 import type { WorkspaceLayoutNode, WorkspacePaneNode } from './workspace-layout-service';
 
@@ -110,7 +111,7 @@ function restoreGroups(saved: unknown, port: WorkspaceStatePort) {
       if (!item || typeof item !== 'object') continue;
       const tab = item as WorkspaceStateTab;
       const key = typeof tab.key === 'string' ? tab.key : '';
-      if (!key || !tab.kind || tabKeys.has(key)) continue;
+      if (!key || !tab.kind || tabKeys.has(key) || isDeferredConnectionTab(tab.kind)) continue;
       tabs.push(restoreTab(tab));
       tabKeys.add(key);
     }
@@ -131,7 +132,7 @@ function restoreGroups(saved: unknown, port: WorkspaceStatePort) {
       if (!item || typeof item !== 'object') continue;
       const tab = item as WorkspaceStateTab;
       const key = typeof tab.key === 'string' ? tab.key : '';
-      if (!key || !tab.kind || legacyKeys.has(key)) continue;
+      if (!key || !tab.kind || legacyKeys.has(key) || isDeferredConnectionTab(tab.kind)) continue;
       legacyTabs.push(restoreTab(tab));
       legacyKeys.add(key);
     }
@@ -445,7 +446,7 @@ export function createWorkspaceStateService(port: WorkspaceStatePort) {
   function prepareNamedWorkspaceLayout(layout: Record<string, unknown>, hasTab: (tab: WorkspaceStateTab) => boolean) {
     const source = JSON.parse(JSON.stringify(layout || {})) as Record<string, unknown>;
     const filterTabs = (items: unknown) => Array.isArray(items)
-      ? items.filter(item => item && typeof item === 'object' && hasTab(item as WorkspaceStateTab)).map(item => ({...(item as WorkspaceStateTab)}))
+      ? items.filter(item => item && typeof item === 'object' && !isDeferredConnectionTab((item as WorkspaceStateTab).kind) && hasTab(item as WorkspaceStateTab)).map(item => ({...(item as WorkspaceStateTab)}))
       : [];
     const groups = Array.isArray(source.workspace_groups)
       ? source.workspace_groups.filter(group => group && typeof group === 'object').map(group => ({

@@ -13,9 +13,23 @@ const sshRoot = process.env.TERMA_SSH_DIR;
 const keys = require("../dist/ssh-key-wizard");
 const digest = file => crypto.createHash("sha256").update(fs.readFileSync(file)).digest("hex");
 
+function generatedPair(type, options = {}) {
+  for (let attempt = 0; attempt < 32; attempt += 1) {
+    const pair = utils.generateKeyPairSync(type, {
+      comment:"Imported acceptance key",
+      ...(type === "rsa" ? {bits:2048} : type === "ecdsa" ? {bits:256} : {}),
+      ...options
+    });
+    const parsed = utils.parseKey(Buffer.from(pair.private), options.passphrase || undefined);
+    const publicParsed = utils.parseKey(String(pair.public));
+    if (!(parsed instanceof Error) && !(publicParsed instanceof Error)) return pair;
+  }
+  throw new Error(`无法生成可解析的 ${type} 测试密钥`);
+}
+
 async function main() {
   for (const type of ["ed25519", "rsa", "ecdsa"]) {
-    const pair = utils.generateKeyPairSync(type, {comment:"Imported acceptance key", ...(type === "rsa" ? {bits:2048} : type === "ecdsa" ? {bits:256} : {})});
+    const pair = generatedPair(type);
     const imported = keys.importManagedKey(`import_${type}`, Buffer.from(pair.private));
     const file = imported.item.path;
     const original = utils.parseKey(pair.private);
@@ -38,7 +52,7 @@ async function main() {
     assert.equal(fs.existsSync(file), false);
     assert.equal(fs.existsSync(`${file}.pub`), false);
   }
-  const encrypted = utils.generateKeyPairSync("ed25519", {cipher:"aes256-ctr", passphrase:"Fixture-passphrase-1", comment:"Encrypted import"});
+  const encrypted = generatedPair("ed25519", {cipher:"aes256-ctr",passphrase:"Fixture-passphrase-1", comment:"Encrypted import"});
   const importedEncrypted = keys.importManagedKey("encrypted_import", Buffer.from(encrypted.private));
   assert.equal(importedEncrypted.item.type, "Ed25519");
   assert.equal(importedEncrypted.item.has_passphrase, true);

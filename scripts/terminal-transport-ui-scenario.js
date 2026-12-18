@@ -49,6 +49,100 @@ async function runTerminalTransportUiScenario(browser) {
     return {han,actions,actionContainerFits:box.left>=-1&&box.right<=innerWidth+1,overflow:document.documentElement.scrollWidth>innerWidth+1,
       connected:session.connected,state:window.termaTerminalToolbarService.status.get(session.key),
       engine:session.term.element===window.__transport.engine,scroll:session.term.buffer.active.viewportY};`);
+  const reviewAuthentication=async(prefix,language,theme)=>{
+    await execute(`
+      const f=window.__transport;f.authStart=f.socket.sent.length;
+      f.authHistory=JSON.stringify(window.termaTerminalHistory.list());
+      f.socket.message('\\0TERMA:'+JSON.stringify({type:'terminal-auth',state:'challenge',
+        id:'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',name:'<img src=x onerror=alert(1)>',
+        peer:{host:'jump.example.test',port:22,user:'tester',role:'jump'},
+        instructions:'Synthetic SSH challenge',prompts:[{prompt:'Verification code',echo:false},
+          {prompt:'Second verification code',echo:false}]}));`);
+    await settle();
+    equal(await execute(`const dialog=document.querySelector('.terminal-auth-dialog');
+      const input=dialog.querySelector('input');
+      return dialog.checkVisibility()&&!dialog.querySelector('img')
+        &&dialog.querySelector('.terminal-auth-peer').textContent.includes('tester@jump.example.test:22')
+        &&input.type==='password'&&input.autocomplete==='off'&&document.activeElement===input;`),
+    true,'authentication server labels are plain text and private responses receive focus');
+    await capture(prefix+'-authentication');
+    browser.webContents.insertText('synthetic-otp');
+    await settle();
+    await execute(`document.querySelector('#terminalAuthResponse0').setSelectionRange(2,7);
+      await setTermaLanguage('${language==='en-US'?'zh-CN':'en-US'}',{persist:false});
+      applyTheme('${theme==='light'?'dark':'light'}');`);
+    await settle();
+    equal(await execute(`const input=document.querySelector('#terminalAuthResponse0'),dialog=input.closest('form');
+      return input.value==='synthetic-otp'&&input.selectionStart===2&&input.selectionEnd===7
+        &&document.activeElement===input&&dialog.querySelector('h2').textContent===tr('terminal:authentication.title')
+        &&dialog.closest('[data-theme]').dataset.theme===document.documentElement.dataset.theme;`),
+    true,'live authentication language and theme preserve the response, focus and selection');
+    await capture(prefix+'-authentication-live');
+    await execute(`await setTermaLanguage('${language}',{persist:false});applyTheme('${theme}');`);
+    const size=browser.getContentSize();
+    browser.setContentSize(size[0],258);await settle();
+    equal(await execute(`const input=document.querySelector('#terminalAuthResponse1'),body=input.closest('.operations-body');
+      input.scrollIntoView({block:'center',behavior:'instant'});const position=body.scrollTop;
+      window.dispatchEvent(new Event('resize'));await new Promise(resolve=>setTimeout(resolve,160));
+      return Math.abs(position-body.scrollTop)<1;`),
+      true,'a viewport signal at the same height preserves deliberate scrolling to another authentication field');
+    await pointer('#terminalAuthResponse1');
+    equal(await execute(`const input=document.querySelector('#terminalAuthResponse1');
+      const field=input.getBoundingClientRect(),area=input.closest('.operations-body').getBoundingClientRect();
+      return document.activeElement===input&&field.top>=area.top&&field.bottom<=area.bottom;`),
+      true,'additional authentication fields remain reachable when the keyboard leaves a short viewport');
+    await pointer('#terminalAuthResponse0');
+    equal(await execute(`const input=document.querySelector('#terminalAuthResponse0');
+      const body=input.closest('.operations-body'),field=input.getBoundingClientRect(),area=body.getBoundingClientRect();
+      return document.activeElement===input&&field.top>=area.top&&field.bottom<=area.bottom
+        &&[...input.closest('form').querySelectorAll('.actions button')].every(button=>{
+          const r=button.getBoundingClientRect();return r.top>=0&&r.bottom<=innerHeight;});`),
+      true,'authentication input scrolls independently above fixed actions in a keyboard-height viewport');
+    await capture(prefix+'-authentication-short');
+    browser.setContentSize(...size);await settle();
+    await key('Tab');
+    // The shared password enhancer inserts a keyboard-accessible visibility
+    // button after the field; retain that existing control in the tab order.
+    for(let i=0;i<3&&!await execute(`return document.activeElement.id==='terminalAuthCancel'`);i++)await key('Tab');
+    equal(await execute(`return document.activeElement.id==='terminalAuthCancel'&&document.activeElement.matches(':focus-visible')`),
+      true,'authentication dialog retains visible keyboard navigation');
+    const layout=await execute(`const form=document.querySelector('.terminal-auth-dialog');
+      return {fits:[...form.querySelectorAll('button,input')].every(e=>{const r=e.getBoundingClientRect();
+        return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight;}),
+        shadow:getComputedStyle(form).boxShadow,overflow:document.documentElement.scrollWidth>innerWidth+1,
+        han:document.documentElement.lang==='en-US'&&/[\\u3400-\\u9fff]/.test(form.textContent)};`);
+    equal(layout,{fits:true,shadow:'none',overflow:false,han:false},'authentication controls fit and remain flat in both widths');
+    await pointer('#terminalAuthSubmit');
+    equal(await execute(`const f=window.__transport;
+      const frames=f.socket.sent.slice(f.authStart).flatMap(v=>{try{return JSON.parse(v).type==='terminal-auth-reply'?[JSON.parse(v)]:[]}catch{return []}});
+      return !document.querySelector('.terminal-auth-dialog')&&frames.length===1
+        &&frames[0].answers[0]==='synthetic-otp'&&JSON.stringify(window.termaTerminalHistory.list())===f.authHistory
+        &&!JSON.stringify(localStorage).includes('synthetic-otp');`),true,
+    'authentication response only enters its reserved socket frame and leaves no dialog or history');
+  };
+  const reviewHostTrust=async prefix=>{
+    for(const state of ['unknown','changed']){
+      await execute(`const f=window.__transport;f.hostStart=f.socket.sent.length;
+        f.socket.message('\\0TERMA:'+JSON.stringify({type:'terminal-host-trust',state:'challenge',
+          id:'bbbbbbbb-cccc-dddd-eeee-ffffffffffff',challenge:{state:'${state}',
+            host_label:'target.example.test:22',key_type:'ssh-ed25519',fingerprint:'SHA256:SYNTHETIC',
+            previous_fingerprint:'${state==='changed'?'SHA256:PREVIOUS':''}'}}));`);
+      await settle();
+      equal(await execute(`const modal=document.querySelector('.ssh-host-trust-modal');
+        return modal?.checkVisibility()&&modal.textContent.includes('target.example.test:22')
+          &&modal.textContent.includes('SHA256:SYNTHETIC')
+          &&document.activeElement.id==='sshHostTrustCancel';`),true,
+        'terminal handshake uses the existing host key dialog with cancellation focused');
+      await capture(prefix+'-host-'+state);
+      await pointer(state==='unknown'?'#sshHostTrustOnce':'#sshHostTrustPersist');
+      equal(await execute(`const f=window.__transport,reply=JSON.parse(f.socket.sent.at(-1));
+        return f.socket.sent.length===f.hostStart+1&&reply.type==='terminal-host-trust-reply'
+          &&reply.id==='bbbbbbbb-cccc-dddd-eeee-ffffffffffff'
+          &&reply.mode==='${state==='unknown'?'once':'persist'}'
+          &&!document.querySelector('.ssh-host-trust-modal');`),true,
+        'host trust reply carries only the current challenge id and selected mode');
+    }
+  };
   const reviewControls = async (prefix, width, language) => {
     const toolbar = '.terminal-toolbar[data-workspace-tab-key="transport-terminal"]';
     const composer = '.terminal-tab-surface .terminal-mobile-composer';
@@ -273,6 +367,13 @@ async function runTerminalTransportUiScenario(browser) {
         f.socket.message(Array.from({length:100},(_,index)=>'review-row-'+String(index).padStart(3,'0')+'\\r\\n').join(''));
         f.socket.message(new TextEncoder().encode('binary-output-ok\\r\\n').buffer);`);
       await settle();
+      await reviewAuthentication(prefix,language,theme);
+      await reviewHostTrust(prefix);
+      if(process.env.TERMA_AUTH_ONLY==='1'){
+        groups.push({width,theme,language});
+        console.log('[terminal-authentication] passed '+prefix);
+        continue;
+      }
       const state=await inspect();
       equal(state.connected,true);equal(state.engine,true);equal(state.overflow,false);
       equal(state.actionContainerFits&&state.actions.length>0&&state.actions.every(action=>action.reachable),true,'transport action scroll container fits viewport');
@@ -283,7 +384,8 @@ async function runTerminalTransportUiScenario(browser) {
           const sidebar=document.getElementById('sidebar');
           const tabs=pane.querySelector('.tabs-shell');
           const active=tabs.querySelector('.tab.active');
-          const toolbar=document.getElementById('workspaceGlobalHeaderTools');
+          const toolbar=pane.querySelector('.terminal-toolbar')||
+            document.querySelector('#workspaceGlobalHeaderTools > .terminal-toolbar');
           const view=pane.querySelector('.workspace');
           const terminal=pane.querySelector('.terminal-box');
           const style=element=>getComputedStyle(element);
@@ -295,9 +397,9 @@ async function runTerminalTransportUiScenario(browser) {
             sidebarRadius:style(sidebar).borderTopLeftRadius,
             paneRadius:style(pane).borderTopLeftRadius,
             tabRadius:[style(active).borderTopLeftRadius,style(active).borderBottomLeftRadius],
-            headerToolbar:toolbar.querySelector('.terminal-toolbar')?.checkVisibility()===true
-              &&rect(toolbar).bottom<rect(tabs).top,
-            joined:rect(active).bottom===rect(view).top&&style(view).backgroundColor===style(active).backgroundColor,
+            headerToolbar:toolbar?.checkVisibility()===true&&rect(toolbar).bottom<=rect(view).top,
+            joined:toolbar?.parentElement?.classList.contains('workspace-header-tools')||
+              (rect(active).bottom===rect(view).top&&style(view).backgroundColor===style(active).backgroundColor),
             activeLine:style(active).borderTopWidth==='1px'
               &&style(active).borderTopColor!=='rgba(0, 0, 0, 0)',
             terminalBorder:style(terminal).borderTopWidth,
@@ -308,7 +410,7 @@ async function runTerminalTransportUiScenario(browser) {
           columns:true, sharedSidebarColor:true, sidebarRadius:'0px', paneRadius:'0px',
           tabRadius:['4px','0px'], headerToolbar:true, joined:true, activeLine:true,
           terminalBorder:'0px', terminalRadius:'0px', terminalShadow:'none'
-        },'the desktop terminal uses the workspace header, a joined active tab and a unified sidebar');
+        },'the desktop terminal uses a visible global or pane header above its content and a unified sidebar');
       }
       equal(await execute(`return window.__transport.socket.sent.some(value=>{try{return JSON.parse(value).type==='terminal-encoding'}catch{return false}})`),true);
       if(language==='en-US')equal(state.han,[],'English scans hidden terminal UI and attributes');
@@ -394,6 +496,7 @@ async function runTerminalTransportUiScenario(browser) {
       groups.push({width,theme,language,state,retained,final:await inspect()});
       console.log('[terminal-transport] passed '+prefix);
     }
+    if(process.env.TERMA_AUTH_ONLY==='1')return {groups:groups.length,checks,screenshots:screenshots.length};
     await execute(`
       const f=window.__transport;f.surface=f.session.term.element.closest('.terminal-tab-surface');
       f.beforeCloseSockets=f.sockets.length;f.request=()=>new Promise(resolve=>{f.resolveClosePreflight=resolve;});

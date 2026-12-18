@@ -1,6 +1,8 @@
 import fs from "node:fs";
 import { IncomingMessage, ServerResponse } from "node:http";
 import { URL } from "node:url";
+import { isAndroidDistribution } from "../infrastructure/distribution-policy";
+import { publicError } from "../public-error";
 
 interface BackupRestoreRouteDependencies {
   clearConnectionHealthCache(): void;
@@ -41,6 +43,12 @@ export async function handleBackupRestoreRoutes(
   dependencies: BackupRestoreRouteDependencies
 ): Promise<boolean> {
   const method = request.method || "GET";
+  if (isAndroidDistribution() && ((method === "GET" && ["/api/backup/database", "/api/backup/bundle"].includes(pathname))
+    || (method === "POST" && ["/api/restore/database/check", "/api/restore/database"].includes(pathname)))) {
+    // Device-bound Keystore secrets cannot unlock a database on another installation.
+    // Selective JSON export/import already decrypts and re-encrypts with the destination key.
+    throw publicError("ANDROID_BACKUP_MANAGED", "Android 设备密钥不能迁移，请使用选择性配置导出与导入；需要密码时勾选包含密码", undefined, 409);
+  }
   if (method === "GET" && pathname === "/api/config-snapshots") {
     dependencies.sendJson(response, dependencies.listConfigSnapshots());
     return true;

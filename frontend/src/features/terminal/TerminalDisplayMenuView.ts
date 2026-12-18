@@ -11,6 +11,7 @@ export interface TerminalDisplayMenuAction {
   separator?: boolean;
   danger?: boolean;
   selected?: boolean;
+  disabled?: boolean;
   children?: TerminalDisplayMenuAction[] | (() => TerminalDisplayMenuAction[]);
   run?: (event: MouseEvent) => unknown;
 }
@@ -94,6 +95,7 @@ export const TerminalDisplayMenuView = defineComponent({
     ) => {
       event.preventDefault();
       event.stopPropagation();
+      if (action.disabled) return;
       if (action.children) {
         if (!childrenOf(action).length) return;
         if (props.mobile) {
@@ -116,6 +118,7 @@ export const TerminalDisplayMenuView = defineComponent({
           type: 'button',
           class: ['terminal-display-menu-item', action.danger ? 'danger' : '', action.children ? 'has-submenu' : ''],
           role: action.selected ? 'menuitemradio' : 'menuitem',
+          disabled: action.disabled,
           'aria-checked': action.selected === undefined ? undefined : String(action.selected),
           'aria-haspopup': action.children ? 'menu' : undefined,
           'aria-expanded': action.children

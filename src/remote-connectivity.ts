@@ -1,3 +1,4 @@
+import {readXdmcpResponse, xdmcpQueryPacket} from "./infrastructure/xdmcp-protocol";
 const net = require("node:net");
 const dgram = require("node:dgram");
 const dns = require("node:dns");
@@ -52,16 +53,6 @@ function probeTcpEndpoint(host: unknown, port: unknown, timeoutMs = 2200): Promi
   });
 }
 
-function xdmcpQueryPacket() {
-  return Buffer.from([0, 1, 0, 2, 0, 1, 0]);
-}
-
-function xdmcpResponseLabel(opcode: number) {
-  if (opcode === 5) return "willing";
-  if (opcode === 6) return "unwilling";
-  return `opcode-${opcode}`;
-}
-
 function probeXdmcpEndpoint(host: unknown, port: unknown, timeoutMs = 2200): Promise<{ok:boolean; responded:boolean; response:string; reason_code:string; reason_params:ConnectivityReasonParams; raw_error:string; error:string}> {
   return new Promise(resolve => {
     let targetHost = "";
@@ -101,8 +92,16 @@ function probeXdmcpEndpoint(host: unknown, port: unknown, timeoutMs = 2200): Pro
         if (message.length < 6) return finish({ok:false, responded:true, response:"invalid", ...connectivityReason("xdmcp_response_invalid")});
         const version = message.readUInt16BE(0);
         const opcode = message.readUInt16BE(2);
-        const response = xdmcpResponseLabel(opcode);
+        const response = opcode === 5 ? "willing" : opcode === 6 ? "unwilling" : `opcode-${opcode}`;
         if (version !== 1) return finish({ok:false, responded:true, response, ...connectivityReason("xdmcp_version_unsupported", {version})});
+        try {
+          const parsed = readXdmcpResponse(message);
+          if (parsed.kind === "accept") parsed.cookie.fill(0);
+        } catch (error) {
+          if (error instanceof Error && error.message === "XDMCP_UNEXPECTED_PACKET")
+            return finish({ok:false, responded:true, response, ...connectivityReason("xdmcp_opcode_unexpected", {opcode})});
+          return finish({ok:false, responded:true, response:"invalid", ...connectivityReason("xdmcp_response_invalid")});
+        }
         if (opcode === 5) return finish({ok:true, responded:true, response, ...connectivityReason("xdmcp_willing")});
         if (opcode === 6) return finish({ok:false, responded:true, response, ...connectivityReason("xdmcp_login_rejected")});
         return finish({ok:false, responded:true, response, ...connectivityReason("xdmcp_opcode_unexpected", {opcode})});

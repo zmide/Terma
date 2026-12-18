@@ -65,6 +65,9 @@ function loadWorkspaceHost(sandbox) {
     if (dependency === '@/features/settings/runtime-settings-model') {
       return {runtimePreferences:{get snapshot() { return sandbox.runtimeSettings; }}};
     }
+    if (dependency === '@/features/settings/ai-settings-actions') {
+      return {cancelAiSettingsTab:key => sandbox.cancelAiSettingsTab?.(key)};
+    }
     if (dependency === '../connections/connection-dashboard') {
       return {openConnectionDashboard: sandbox.openServerDashboard};
     }
@@ -397,6 +400,27 @@ function runWorkspaceDockingChecks({silent=false}={}) {
     assert.deepEqual([...sandbox.dockState.workspaceAllTabs()], [valid]);
     assert.equal(sandbox.dockState.workspaceTabByKey('broken'), null);
   });
+  check('Android defers other connection tabs while preserving SSH and SFTP restoration', () => {
+    const document = {documentElement: {dataset: {termaDistribution: 'android'}}};
+    const file = path.join(root, 'frontend/src/features/workspace/workspace-state-service.ts');
+    const {createWorkspaceStateService} = loadFrontendService(file, {document, window: {}});
+    const service = createWorkspaceStateService({
+      mainId: 'workspace-main', legacyNames: new Set(), nextGroupId: () => 'group-new', defaultName: () => 'Workspace'
+    });
+    const tabs = ['terminal', 'sftp', 'forwards', 'remote-edit', 'remote-desktop', 'remote-terminal', 'ftp', 'linux-desktop']
+      .map(kind => ({key: kind, kind}));
+    const saved = {tabs, activeTabKey: 'terminal'};
+    const restored = service.restoreGroups(saved);
+    assert.deepEqual(Array.from(restored.groups[0].tabs, tab => tab.kind), ['terminal', 'sftp', 'forwards']);
+    assert.equal(saved.tabs.length, 8, 'Restoration must not mutate the original saved configuration');
+    const grouped = service.restoreGroups({workspaceGroups: [{id: 'workspace-main', tabs}]});
+    assert.deepEqual(Array.from(grouped.groups[0].tabs, tab => tab.kind), ['terminal', 'sftp', 'forwards']);
+    const preset = {tabs, workspace_groups: [{id: 'workspace-main', tabs}]};
+    const prepared = service.prepareNamedWorkspaceLayout(preset, () => true);
+    assert.deepEqual(Array.from(prepared.tabs, tab => tab.kind), ['terminal', 'sftp', 'forwards']);
+    assert.deepEqual(Array.from(prepared.workspace_groups[0].tabs, tab => tab.kind), ['terminal', 'sftp', 'forwards']);
+    assert.equal(preset.tabs.length, 8, 'Opening a named workspace must preserve its saved other connections');
+  });
 
   const {api, sandbox, storage} = loadDockingModel();
 
@@ -533,6 +557,17 @@ function runWorkspaceDockingChecks({silent=false}={}) {
     live = live.filter(tab=>tab.key!=="two");
     runtime.closed();
     assert.equal(service.state.targets.size,0);
+  });
+
+  check("closing settings cancels its requests before a cached tab can be reopened", () => {
+    const {createWorkspaceTabRuntime} = loadFrontendService(workspaceRuntimeFile);
+    const tabs = [{key:"settings-a",kind:"settings"}, {key:"settings-b",kind:"settings",pinned:true},
+      {key:"other",kind:"terminal"}], cancelled = [];
+    const runtime = createWorkspaceTabRuntime({tabs:() => tabs, rememberClosed:() => {},
+      releaseSettings:key => cancelled.push(key)});
+    const closing = runtime.closing(["settings-a", "settings-b", "other"]);
+    assert.deepEqual(cancelled, ["settings-a"]);
+    assert.equal(closing.has("settings-b"), false);
   });
 
   check("empty panes collapse without flattening surviving nested splits", () => {
@@ -951,6 +986,44 @@ function runWorkspaceDockingChecks({silent=false}={}) {
     api.returnWorkspaceToolbarToMount(toolbar);
 
     assert.equal(removed, 1);
+  });
+
+  check("desktop toolbar placement follows preferences instead of header width", () => {
+    const {createWorkspaceToolbarPlacement} = loadFrontendService(
+      path.join(root, "frontend/src/features/workspace/workspace-toolbar-placement.ts"), {window:sandbox.window});
+    const preferences = {
+      unsplit:{terminal:"header", sftp:"header"},
+      split:{terminal:"tab", sftp:"header"}
+    };
+    let mobile = false;
+    let panes = [{}];
+    const heading = {getBoundingClientRect:() => ({width:148})};
+    const actions = {getBoundingClientRect:() => ({width:228})};
+    const header = {clientWidth:508, children:[]};
+    const host = {parentElement:header};
+    header.children = [heading, host, actions];
+    const toolbar = createWorkspaceToolbarPlacement({
+      settings:() => preferences, mobile:() => mobile,
+      panes:() => panes, tabKind:key => key
+    }, {
+      getElementById:id => id === "workspaceGlobalHeaderTools" ? host : null,
+      defaultView:{getComputedStyle:() => ({columnGap:"12px", paddingLeft:"8px", paddingRight:"8px"})}
+    });
+    assert.equal(toolbar.placement("terminal"), "header");
+    assert.equal(toolbar.placement("sftp"), "header");
+    header.clientWidth = 900;
+    assert.equal(toolbar.placement("terminal"), "header");
+    assert.equal(toolbar.placement("sftp"), "header");
+    panes = [{}, {}];
+    assert.equal(toolbar.placement("terminal"), "tab");
+    assert.equal(toolbar.placement("sftp"), "header");
+    mobile = true;
+    assert.equal(toolbar.placement("terminal"), "tab");
+    assert.equal(toolbar.placement("sftp"), "tab");
+    assert.deepEqual(preferences, {
+      unsplit:{terminal:"header", sftp:"header"},
+      split:{terminal:"tab", sftp:"header"}
+    });
   });
 
   check("split ratios clamp and persist with the workspace tree", () => {

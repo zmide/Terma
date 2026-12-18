@@ -7,7 +7,7 @@ interface Port extends TaskProjectionPort {
   view(value:'current'|'failed'|'history'):void;
   finishResize():void;monitor(drawer:HTMLElement):void;restoreSize(drawer:HTMLElement):void;
   dismissed:Set<string>;confirm(message:()=>string,title:()=>string,accept:()=>string,cancel:()=>string):Promise<boolean>;
-  floating():boolean;saveFloating():Promise<void>;notify(message:string,kind:'success'|'error'):void;
+  floating():boolean;saveFloating():Promise<void>;notify(message:string,kind:'success'|'error',options?:{replaceKey?:string;action?:Record<string,unknown>}):void;
 }
 const active=new Set(['running','pending','paused']);
 /** One owner for task snapshots, refresh coalescing and drawer/floating lifecycle. */

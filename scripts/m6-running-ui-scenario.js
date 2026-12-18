@@ -1,4 +1,5 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {installSshOperationUiFixture}=require('./ssh-operation-ui-fixture');
 async function runM6RunningUiScenario(browser,{viewport='desktop'}={}){
   if(!browser.webContents.debugger.isAttached()) browser.webContents.debugger.attach('1.3');
   await browser.webContents.debugger.sendCommand('Emulation.setFocusEmulationEnabled',{enabled:true});
@@ -30,6 +31,7 @@ async function runM6RunningUiScenario(browser,{viewport='desktop'}={}){
       {id:14,mode:'remote',status:'running',service_name:'Remote rule',bind_host:'127.0.0.1',bind_port:5900,target_host:'127.0.0.1',target_port:5900},
       {id:15,mode:'local',status:'stopped',service_name:'Stopped rule'}]}];};
     api=async(url,options)=>{if(url==='/api/connections'&&!options?.method)return connections;if(options?.method){f.calls.push({url,method:options.method,body:options.body});if(url==='/api/ports/kill')throw Error('Fixture must never control host processes');if(url==='/api/ports/diagnose'){if(f.diagnosisPending)await new Promise(resolve=>f.finishDiagnosis=resolve);return {occupied:f.occupied&&JSON.parse(options.body).port===18080,host:'127.0.0.1',port:18080,processes:[{pid:77001,name:'Review process',path:'/fixture/review'}]};}if(url==='/api/ports/recommend')return {recommended_port:19090};const found=url.match(/^\\/api\\/forwards\\/(\\d+)(?:\\/(stop|start))?$/);if(found){const item=window.termaForwardWorkspace.find(Number(found[1]));if(f.mode==='error')throw Error('Review operation error <img src=x>');if(f.mode==='pending')await new Promise(resolve=>f.finishAction=resolve);if(options.method==='PUT')Object.assign(item,JSON.parse(options.body));else Object.assign(item,{status:found[2]==='start'?'running':'stopped',pid:null,restore:found[2]==='start'?1:0});return {};}if(url==='/api/forwards/restore')return {ok:3,failed:0};throw Error('Unexpected running write '+url);}return f.api(url,options);};
+    f.WebSocket=(${installSshOperationUiFixture.toString()})((...args)=>api(...args));
     window.termaWorkspaceRefresh.load=async()=>{f.reloads++;if(f.refreshPending)await new Promise(resolve=>f.finishRefresh=resolve);if(primaryView==='running')window.termaForwardWorkspace.renderRunning();};window.termaForwardWorkspace.openManager=(update,id)=>f.managed.push(id||0);copyText=async value=>f.copied.push(value);window.termaLogReader.feature().service.date=value=>f.logs.push(value);
   `);
   try{
@@ -80,7 +82,7 @@ async function runM6RunningUiScenario(browser,{viewport='desktop'}={}){
     }
   }finally{
     fs.writeFileSync(path.join(directory,'report.json'),JSON.stringify({checks:report.length,screenshots,report},null,2));
-    await evaluate(`window.termaRunning.release();const f=window.__running;api=f.api;connections=f.connections;window.termaWorkspaceRefresh.load=f.loadAll;primaryView=f.primaryView;window.termaForwardWorkspace.openManager=f.openManager;copyText=f.copyText;window.termaLogReader.feature().service.date=f.openSystemLogAt;if(f.runningFilter===null)localStorage.removeItem('runningFilter');else localStorage.setItem('runningFilter',f.runningFilter);closeModal();document.getElementById('running-qa-notices')?.remove();delete window.__running;`);
+    await evaluate(`window.termaRunning.release();const f=window.__running;api=f.api;window.WebSocket=f.WebSocket;connections=f.connections;window.termaWorkspaceRefresh.load=f.loadAll;primaryView=f.primaryView;window.termaForwardWorkspace.openManager=f.openManager;copyText=f.copyText;window.termaLogReader.feature().service.date=f.openSystemLogAt;if(f.runningFilter===null)localStorage.removeItem('runningFilter');else localStorage.setItem('runningFilter',f.runningFilter);closeModal();document.getElementById('running-qa-notices')?.remove();delete window.__running;`);
   }
   return {scenario:'m6-running',viewport,checks:report.length,screenshots};
 }

@@ -7,10 +7,11 @@ import { runtimePreferences } from './runtime-settings-model';
 import { errorMessage } from '../operations/operations-types';
 import { safeUpdateDownloadUrl } from './update-link-model';
 import type { createSettingsRequestLifecycle } from './settings-request-lifecycle';
-import { updateReleaseIdentity, type UpdateDownloadStatus, type UpdateRecord, type UpdateTranslate, type UpdateViewSnapshot } from './update-status-model';
+import { hasAvailableUpdate, updateReleaseIdentity, type UpdateDownloadStatus, type UpdateRecord, type UpdateTranslate, type UpdateViewSnapshot } from './update-status-model';
 import type { createUpdateDownloadController } from './update-download-controller';
 import type { createUpdateNotice } from './update-notice';
 import type { SharedApiBridge } from '../../shared/api/bridge';
+import {showUpdatePrompt} from './update-prompts';
 
 type Pane = (action: () => void) => void;
 type RenderOptions = { checking?: boolean; deferNotes?: boolean };
@@ -28,6 +29,7 @@ interface UpdatePort {
   notice(): Notice;
   tr: UpdateTranslate;
   notify(text: string, kind: 'success' | 'info' | 'error'): void;
+  prompt?(manual: boolean): void;
 }
 
 function isRecord(value: unknown): value is UpdateRecord {
@@ -65,6 +67,7 @@ export function createUpdateController(port: UpdatePort) {
       update: update ? structuredClone(update) : null,
       checking: options.checking ?? requests.pending,
       fnos: isFnos(),
+      android: port.distribution() === 'android' || download?.managed_by === 'android',
       releaseUrl: releaseUrl?.host === 'github.com' && releaseUrl.pathname.includes('/releases/') ? releaseUrl.href : '',
       probe,
       deferNotes: Boolean(options.deferNotes),
@@ -123,8 +126,9 @@ export function createUpdateController(port: UpdatePort) {
   function reportCheck(result: UpdateRecord) {
     if (result.update_ignored) return;
     const version = `v${String(result.latest_version || '').replace(/^v/i, '')}`;
-    const available = result.update_available || result.republished_available;
-    const key = result.republished_available ? 'republished_found' : available ? 'new_version_found' : 'already_latest';
+    const available = hasAvailableUpdate(result);
+    const key = !available && (result.update_available || result.republished_available)
+      ? 'platform_unavailable' : result.republished_available ? 'republished_found' : available ? 'new_version_found' : 'already_latest';
     port.notify(tr(`settings:updates.${key}`, { version }), available ? 'info' : 'success');
   }
 
@@ -144,7 +148,6 @@ export function createUpdateController(port: UpdatePort) {
       await yieldRender();
       if (!request.current()) return;
       publish(inPane, busyPaint);
-      if (force) reportCheck(status);
       const beforeProgress = progressSequence;
       const download = await port.request<UpdateDownloadStatus>(downloadPath, options).catch(() => null);
       if (request.current() && download && progressSequence === beforeProgress) {
@@ -152,6 +155,7 @@ export function createUpdateController(port: UpdatePort) {
         await yieldRender();
         if (request.current()) inPane(() => repaint(busyPaint));
       }
+      if (force && request.current() && update) reportCheck(update);
     } catch (error) {
       if (!request.current() || (error && typeof error === 'object' && 'name' in error && error.name === 'AbortError')) return;
       const message = errorMessage(error, tr('settings:updates.github_connection_failed'));
@@ -167,12 +171,13 @@ export function createUpdateController(port: UpdatePort) {
       if (request.finish()) {
         publish(inPane, { deferNotes: true });
         if (update?.download_status?.state === 'downloading') port.downloads().startPolling(inPane);
+        if (force) port.prompt?.(true);
       }
     }
   }
 
   async function setIgnored(enabled: boolean) {
-    if (ignoreSaving || requests.pending || !update?.update_available) return false;
+    if (ignoreSaving || requests.pending || !(update?.update_available || update?.republished_available)) return false;
     const inPane = port.capturePane();
     const previousVersion = port.notice().key();
     ignoreSaving = true;
@@ -210,7 +215,8 @@ export function installUpdateController() {
     downloads: () => settingsServices.termaUpdateDownloads,
     notice: () => settingsServices.termaUpdateNotice,
     tr: (key, options) => tr(key, options),
-    notify: (message, kind) => notify(message, kind)
+    notify: (message, kind) => notify(message, kind),
+    prompt: manual => { void showUpdatePrompt(manual); }
   });
 }
 

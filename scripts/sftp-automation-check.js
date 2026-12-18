@@ -47,6 +47,8 @@ async function main() {
   assert.equal(automation.nextAutomationRun({kind:"sync",enabled:true,trigger_mode:"continuous",schedule:{frequency:"realtime",start_at_ms:base+60000}}, base), Math.floor((base + 60000) / 1000));
   assert.equal(automation.__test.normalizeRelative("a\\b"), "a/b");
   assert.equal(automation.__test.localTarget("C:/workspace", "src/main.js").replace(/\\/g, "/"), "C:/workspace/src/main.js");
+  assert.equal(automation.__test.localTarget(path.join(root, "workspace"), "remote.txt"), path.join(root, "workspace", "remote.txt"));
+  assert.equal(automation.__test.localTarget("\\\\server\\share\\workspace", "remote.txt"), "\\\\server\\share\\workspace\\remote.txt");
   assert.throws(() => automation.__test.localTarget("C:/workspace", "../outside"), /越界/);
   const repository = require("../dist/sftp-automation-repository");
   assert.equal(repository.inferAutomationKind({kind:"auto",direction:"upload",schedule:{frequency:"daily"}}), "transfer");

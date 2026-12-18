@@ -206,7 +206,7 @@ async function check(name, callback) {
     assert.equal(old.options.signal.aborted,true);
     assert.equal(check.path,"/api/updates/check?force=1");
     assert.equal(view.checking,true);
-    const release = {latest_version:"1.2.4",update_available:true,notes:"Release notes",release_url:"https://user@github.com/zmide/Terma/releases/tag/v1.2.4"};
+    const release = {latest_version:"1.2.4",update_available:true,download_status:{selected_asset_name:"Terma.exe"},notes:"Release notes",release_url:"https://user@github.com/zmide/Terma/releases/tag/v1.2.4"};
     check.resolve(release);
     await manual;
     old.resolve({latest_version:"1.2.3"});
@@ -242,7 +242,7 @@ async function check(name, callback) {
     const legacyKey = "tunneldeskUpdateReadVersion";
     const values = new Map([[legacyKey,"1.2.3"]]);
     const storage = {getItem:key => values.get(key),setItem:(key,value) => values.set(key,value),removeItem:key => values.delete(key)};
-    let update = {latest_version:"v1.2.3",update_available:true};
+    let update = {latest_version:"v1.2.3",update_available:true,download_status:{selected_asset_name:"Terma.exe"}};
     let reading = false;
     let painted;
     const notice = createUpdateNotice({update:() => update,readingAbout:() => reading,storage:() => storage,paint:value => { painted = value; }});
@@ -268,6 +268,32 @@ async function check(name, callback) {
     assert.equal(blocked.visible(),false);
     blocked.clearCurrentRead();
     assert.equal(blocked.visible(),true);
+    update = {...update, latest_version:"1.8.5", download_status:{platform:"android",arch:"arm64"}};
+    assert.equal(blocked.visible(),false,"A desktop-only release must not show an Android update dot");
+    update = {...update,download_status:{platform:"android",arch:"arm64",package_type:"apk",selected_asset_name:"Terma.apk"}};
+    assert.equal(blocked.visible(),true,"An APK added to the same release must restore the Android update dot");
+  });
+
+  await check("Android manual checks wait for package selection and do not announce desktop-only updates", async () => {
+    const {loadFrontendService} = require("./frontend-service-test-helper");
+    const {createSettingsRequestLifecycle} = loadFrontendService("frontend/src/features/settings/settings-request-lifecycle.ts");
+    const {createUpdateController} = loadFrontendService("frontend/src/features/settings/update-controller.ts");
+    const notices = [];
+    let assetName = "";
+    const updates = createUpdateController({
+      requests:createSettingsRequestLifecycle(), language:() => "zh-CN", distribution:() => "android", tr:key => key,
+      capturePane:() => action => action(), emit() {}, notify:(message,kind) => notices.push([message,kind]),
+      request:async route => route.includes("/download/status")
+        ? {platform:"android",arch:"arm64",package_type:"apk",selected_asset_name:assetName}
+        : {current_version:"1.8.5-android-preview.61",latest_version:"1.8.5",update_available:true},
+      downloads:() => ({probeSnapshot:null, actionPending:false,startPolling() {}}),
+      notice:() => ({key:() => "1.8.5",paint() {},sync() {},clearCurrentRead() {}})
+    });
+    await updates.refresh(true);
+    assert.equal(notices.at(-1)[0],"settings:updates.platform_unavailable");
+    assetName = "Terma-1.8.5-android-arm64.apk";
+    await updates.refresh(true);
+    assert.equal(notices.at(-1)[0],"settings:updates.new_version_found");
   });
 
   await check("update cache disk writes stay asynchronous during checks", async () => {
@@ -538,6 +564,14 @@ async function check(name, callback) {
     const second = await restarted.check({ force: true });
     assert.equal(second.republished_available, true);
     assert.equal(notified.length, 1);
+    assert.equal((await restarted.setIgnoredCurrentVersion(true)).update_ignored, true);
+    const skipped = createUpdateChecker({...project,
+      fetch:async()=>response(200,[release("v1.0.8",{body})])});
+    assert.equal(skipped.status().update_ignored, true, "Republished skip survives app restart");
+    const nextRevision = createUpdateChecker({...project,
+      fetch:async()=>response(200,[release("v1.0.8",{body:"<!-- terma-release-revision: 3 -->\nNew build"})])});
+    assert.equal((await nextRevision.check({force:true})).update_ignored, false,
+      "Skipping a republished build must not suppress the next build");
   });
 
   await check("ignored version suppresses update notifications and expires for a newer version", async () => {

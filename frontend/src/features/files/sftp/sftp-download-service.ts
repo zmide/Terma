@@ -20,6 +20,7 @@ export interface SftpDownloadSelectionPort extends SftpDownloadPort {
   clear(): void;
   notify(mode: 'separate' | 'archive', count: number, desktop: boolean): void;
 }
+interface DownloadBatch { id:string; total:number; }
 interface DesktopSelectionPort {
   key: string;
   isCurrent(): boolean;
@@ -32,11 +33,28 @@ const validPath = (path: string) => typeof path === 'string' && path.length > 0 
 
 export function createSftpDownloadService() {
   const pending = new Set<string>();
-  async function queue(port: SftpDownloadPort, connectionId: number, path: string, type = 'file') {
+  function newBatch(total: number): DownloadBatch | null {
+    if (total < 2) return null;
+    const crypto = globalThis.crypto;
+    let token = '';
+    if (typeof crypto?.randomUUID === 'function') token = crypto.randomUUID().replace(/-/g, '');
+    else if (typeof crypto?.getRandomValues === 'function') {
+      const bytes = new Uint8Array(16);
+      crypto.getRandomValues(bytes);
+      token = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+    } else {
+      token = `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+    }
+    return { id:`sftp-${token.replace(/[^A-Za-z0-9_-]/g, '').slice(0, 100)}`, total };
+  }
+  async function queue(port: SftpDownloadPort, connectionId: number, path: string, type = 'file', batch: DownloadBatch | null = null) {
     if (!validId(connectionId) || !validPath(path)) return null;
     const directory = type === 'dir';
     const job = await port.api(`/api/connections/${connectionId}/sftp/${directory ? 'download-batch' : 'download'}`, {
-      method: 'POST', body: JSON.stringify(directory ? { paths: [path], mode: 'archive' } : { path })
+      method: 'POST', body: JSON.stringify({
+        ...(directory ? { paths: [path], mode: 'archive' } : { path }),
+        ...(batch ? { notification_batch:batch.id, notification_total:batch.total } : {})
+      })
     });
     port.track(job);
     return job;
@@ -67,17 +85,32 @@ export function createSftpDownloadService() {
       const archive = mode === 'archive' ? await port.archive() : null;
       if (!port.isCurrent() || (mode === 'archive' && !archive)) return false;
       const desktop = settings.delivery_mode === 'desktop';
+      const batch = mode === 'separate' && desktop && snapshot.length > 1 ? newBatch(snapshot.length) : null;
       port.notify(mode as 'separate' | 'archive', snapshot.length, desktop);
       if (mode === 'separate' && !desktop) {
-        for (const item of snapshot) {
-          // A submitted background job outlives its source tab. Do not start new jobs for a replaced target.
-          if (!port.isCurrent()) break;
-          await queue(port, connectionId, item.path, item.type);
-          submitted = true;
+        const members = newBatch(snapshot.length);
+        let submittedCount = 0, attempted = false;
+        try {
+          for (const item of snapshot) {
+            // A submitted background job outlives its source tab. Do not start new jobs for a replaced target.
+            if (!port.isCurrent()) break;
+            attempted = true;
+            const job = await queue(port, connectionId, item.path, item.type, members);
+            if (job) { submitted = true; submittedCount += 1; }
+          }
+        } finally {
+          // A changed target or a failed request may leave only part of the
+          // selection queued. Close that batch so the queued jobs still settle.
+          if (members && attempted) {
+            await port.api(`/api/connections/${connectionId}/sftp/download-batch/seal`, {
+              method: 'POST', body: JSON.stringify({ notification_batch:members.id, notification_total:submittedCount })
+            }).catch(() => undefined);
+          }
         }
       } else {
         const result = await port.api(`/api/connections/${connectionId}/sftp/download-batch`, {
-          method: 'POST', body: JSON.stringify({ paths: snapshot.map(item => item.path), mode, filename: archive?.filename, encoding: archive?.encoding })
+          method: 'POST', body: JSON.stringify({ paths: snapshot.map(item => item.path), mode, filename: archive?.filename, encoding: archive?.encoding,
+            ...(batch ? { notification_batch:batch.id, notification_total:batch.total } : {}) })
         });
         const jobs = mode === 'separate' && Array.isArray(result.jobs) ? result.jobs : [result];
         jobs.forEach(job => port.track(job));

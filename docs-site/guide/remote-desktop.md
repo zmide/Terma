@@ -27,3 +27,7 @@ TigerVNC Viewer 的文本剪贴板由远端 VNC 服务端提供。连接到 `x11
 ## 使用建议
 
 远程桌面通常比纯 SSH 暴露更大的攻击面。优先通过私有网络、跳板机或 VPN 访问，不要直接把 VNC、XDMCP 端口暴露到公网。
+
+## Android 客户端
+
+Android 客户端当前聚焦 SSH 终端、SFTP 和端口转发，暂未开放 RDP、VNC、X11/XDMCP、Linux 桌面等其他连接入口。桌面端和 Web 模式继续提供上述远程桌面能力，已保存的其他连接配置会保留。

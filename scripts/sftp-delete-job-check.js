@@ -118,6 +118,10 @@ async function main() {
   dbModule.exports.getConnection = id => Number(id) === connection.id ? connection : originalGetConnection(id);
   await trustTestHost(connection);
   const sessions = require("../dist/sftp-session");
+  const originalReadDirectory = sessions.readSftpDirectory;
+  let readDirectory = null;
+  let finishDirectory = null;
+  sessions.readSftpDirectory = (...args) => readDirectory ? readDirectory(...args) : originalReadDirectory(...args);
   const jobs = require("../dist/sftp-jobs");
   const jobIds = [];
   let appServer = null;
@@ -213,6 +217,45 @@ async function main() {
     jobIds.push(legacyBody.id);
     await waitForJob(jobs, legacyBody.id, "done");
 
+    let directorySignal;
+    const directoryStarted = new Promise(started => {
+      readDirectory = (_id, remotePath, options) => new Promise((resolve, reject) => {
+        directorySignal = options.signal;
+        const abort = () => reject(Object.assign(new Error("SFTP directory request aborted"), {name:"AbortError"}));
+        finishDirectory = () => {
+          directorySignal.removeEventListener("abort", abort);
+          resolve({path:remotePath, entries:[{filename:"delete-me.txt", attrs:{mode:0o100644}}]});
+        };
+        directorySignal.addEventListener("abort", abort, {once:true});
+        started();
+      });
+    });
+    const listingUrl = `${baseUrl}/api/connections/${connection.id}/sftp?path=/tmp/delete-refresh-check`;
+    const pendingListing = fetch(listingUrl, {signal:AbortSignal.timeout(10000)});
+    await Promise.race([
+      directoryStarted,
+      pendingListing.then(response => assert.fail(`directory request completed before reading: ${response.status}`))
+    ]);
+    const concurrentDelete = await fetch(`${baseUrl}/api/connections/${connection.id}/sftp/delete`, {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({path:"/tmp/delete-refresh-check/delete-me.txt"})
+    });
+    const concurrentBody = await concurrentDelete.json();
+    assert.equal(concurrentDelete.status, 202, JSON.stringify(concurrentBody));
+    jobIds.push(concurrentBody.id);
+    await waitForJob(jobs, concurrentBody.id, "done");
+    assert.equal(directorySignal.aborted, false, "starting and finishing deletion must not abort an active directory response");
+    finishDirectory();
+    readDirectory = async (_id, remotePath) => ({path:remotePath, entries:[]});
+    const listingResponse = await pendingListing;
+    assert.equal(listingResponse.status, 200, JSON.stringify(await listingResponse.json()));
+    const freshListing = await fetch(listingUrl);
+    const freshBody = await freshListing.json();
+    assert.equal(freshListing.status, 200, JSON.stringify(freshBody));
+    assert.equal(freshBody.entries.length, 0, "the invalidated read must not cache the deleted file");
+    readDirectory = null;
+
     fs.writeFileSync(
       path.join(process.env.TERMA_DATA_DIR, "runtime-settings.json"),
       JSON.stringify({listen_hosts:["127.0.0.1"], listen_port:port, sftp_recycle_bin_enabled:true}),
@@ -232,6 +275,8 @@ async function main() {
 
     console.log("SFTP delete background job check passed.");
   } finally {
+    finishDirectory?.();
+    sessions.readSftpDirectory = originalReadDirectory;
     try { await appServer?.shutdown(); } catch {}
     for (const id of jobIds) {
       try {

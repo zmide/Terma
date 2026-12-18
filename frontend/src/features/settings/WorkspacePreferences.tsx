@@ -1,4 +1,5 @@
 import {settingsServices} from '@/features/settings/installed-services';
+import {otherConnectionsEnabled} from '@/shared/browser-ui';
 import {workspaceServices} from '@/features/workspace/installed-services';
 import {remoteServices} from '@/features/remote/installed-services';
 import {notify} from '@/features/efficiency/notification-actions';
@@ -95,19 +96,19 @@ export const WorkspacePreferences = defineComponent({
     return () => <>
       <section data-terma-managed-fields="">
         <h3>{tr('auto.workspace')}</h3>
-        {toggleFields.map(([id, key, label]) => <div key={id}>
+        {toggleFields.filter(([, key]) => key === 'restore_workspace_tabs' || otherConnectionsEnabled()).map(([id, key, label]) => <div key={id}>
           <label class="check-row"><input id={id} type="checkbox" checked={draft[key]} disabled={pending.value}
             onChange={event => { draft[key] = (event.currentTarget as HTMLInputElement).checked; changed(); }} /> {tr(`auto.${label}`)}</label>
           <div class="muted">{tr(`auto.${label}_hint`)}</div>
         </div>)}
-        <div class="settings-vnc-toolbar-field">
+        {otherConnectionsEnabled() && <div class="settings-vnc-toolbar-field">
           <label for="generalVncFullscreenToolbar">{tr('auto.vnc_fullscreen_toolbar')}</label>
           <select id="generalVncFullscreenToolbar" value={draft.vnc_fullscreen_toolbar} disabled={pending.value}
             onChange={event => { draft.vnc_fullscreen_toolbar = normalizeVncFullscreenToolbarMode((event.currentTarget as HTMLSelectElement).value); changed(); }}>
             {(['always','never','edge'] as const).map(mode => <option key={mode} value={mode}>{tr(`auto.vnc_fullscreen_toolbar_${mode}`)}</option>)}
           </select>
           <span>{tr('auto.vnc_fullscreen_toolbar_hint')}</span>
-        </div>
+        </div>}
         <h3>{tr('auto.action_location')}</h3>
         <div class="muted">{tr('auto.action_location_hint')}</div>
         {placementFields.map(([id, mode, kind, label]) => [
@@ -123,7 +124,7 @@ export const WorkspacePreferences = defineComponent({
           <h3>{tr('background_refresh.title')}</h3>
           <div class="muted">{tr('background_refresh.description')}</div>
           <div class="background-refresh-grid">
-            {intervalFields.map(([id,key,label]) => <label key={id} class="background-refresh-field" for={id}>
+            {intervalFields.filter(([,key]) => !key.startsWith('vnc_') || otherConnectionsEnabled()).map(([id,key,label]) => <label key={id} class="background-refresh-field" for={id}>
               <span>{tr(`background_refresh.${label}`)}</span><span><input id={id} type="number" min="1" max="60" step="1"
                 value={draft.intervals[key]} disabled={pending.value}
                 onInput={event => { draft.intervals[key] = (event.currentTarget as HTMLInputElement).value; changed(); }} />

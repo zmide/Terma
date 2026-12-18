@@ -3,6 +3,7 @@ import type {PresentationJob} from './task-presentation';
 export interface TaskRecord extends PresentationJob {
   id: string; type: string; status: string;
   connection_id?:number;updated_at?:number;finished_at?:number|string|null;
+  notification_batch?:string;notification_batch_total?:number;
   delivery_mode?:string;archive_source_paths?:string[];download_name?:string;archive_filename_encoding?:string;received_bytes?:number;
   can_cancel?:boolean;can_pause?:boolean;can_resume?:boolean;resume_supported?:boolean;
   progress?:number;progress_known?:boolean;size_known?:boolean;two_stage_upload?:boolean;

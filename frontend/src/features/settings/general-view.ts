@@ -8,12 +8,15 @@ export function storageSettingsPanelView(scope: SettingsViewPort): VNodeChild {
     const settings = scope.desktopSettings?.settings || {};
     const paths = scope.desktopSettings?.paths || {};
     const storage = scope.desktopSettings?.storage || {};
-    if (scope.runtimeSettings?.distribution === 'fnos')
+    if (scope.runtimeSettings?.storage_locked)
         return [h("section", {
                 "class": "desktop-settings-section storage-settings-section"
-            }, [h("h3", {}, [scope.tr("settings:storage.title")]), h("div", {
+            }, [scope.runtimeSettings.distribution === 'android' ? h("a", {
+                class: "android-app-settings-link", href: "/android/app-settings"
+            }, [settingsIcon("settings"), scope.tr("settings:android.app_settings")]) : null, h("h3", {}, [scope.tr("settings:storage.title")]), h("div", {
                     "class": "muted"
-                }, [scope.tr("errors:backend.fnos_storage_managed")]), h("div", {
+                }, [scope.tr(scope.runtimeSettings.distribution === 'android'
+                    ? "errors:backend.android_storage_managed" : "errors:backend.fnos_storage_managed")]), h("div", {
                     "class": "desktop-current-paths"
                 }, [h("code", {}, [scope.tr("settings:auto.data_path_label", {
                             path: paths.dataDir || ""

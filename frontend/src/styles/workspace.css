@@ -89,6 +89,13 @@
 .terma-shell-root.brand {padding-inline:9px;gap:4px;}
 .terma-shell-root.brand h1 {flex:0 0 auto;}
 .terma-shell-root.brand .side-actions {gap:3px;}
+@media (max-width:760px) {
+  html[data-terma-distribution="android"] .brand {display:none;}
+}
+@media (max-width:760px) and (max-height:360px) {
+  html[data-terma-distribution="android"] body:has(.panel-local-terminal .xterm-helper-textarea:focus) :is(.mobile-tabs,.topbar) {display:none;}
+  html[data-terma-distribution="android"] body:has(.panel-local-terminal .xterm-helper-textarea:focus) .content.mobile-show {height:var(--app-height,100dvh);}
+}
 .operation-pane-narrow .terma-shell-root.brand .terma-button.icon-button {width:30px;min-width:30px;height:30px;min-height:30px;}
 .terma-shell-root .terma-button:hover {color:var(--text);background:var(--buttonHover);box-shadow:none;}
 .terma-shell-root .terma-button.icon-button {width:var(--control-h);min-width:var(--control-h);height:var(--control-h);min-height:var(--control-h);padding:0;display:inline-flex;align-items:center;justify-content:center;}
@@ -127,6 +134,49 @@
 .operation-pane-collapsed .terma-shell-root .terma-button.operation-pane-expand {display:inline-flex;}
 .mobile-back-bar, .mobile-workspace-tabs { display:none; }
 .mobile-back { display:none !important; }
+html[data-terma-distribution="android"] { --android-workspace-header-height:52px; }
+html[data-terma-distribution="android"] .app {
+  display:grid; height:var(--app-height,100dvh);
+  grid-template-rows:var(--android-workspace-header-height) minmax(0,1fr);
+}
+html[data-terma-distribution="android"] .app > .topbar {
+  z-index:30;
+  grid-row:1; grid-column:1 / -1; display:flex; align-items:center; flex-wrap:nowrap;
+  height:var(--android-workspace-header-height); min-height:0; padding:4px 8px; gap:3px;
+  box-shadow:none; border-bottom:1px solid var(--line); overflow:visible;
+}
+html[data-terma-distribution="android"] .app > :is(.left-pane,.content) {grid-row:2;height:100%;min-height:0;}
+html[data-terma-distribution="android"] .brand,
+html[data-terma-distribution="android"] [data-primary="remote"],
+html[data-terma-distribution="android"] #xServerQuickButton {display:none !important;}
+html[data-terma-distribution="android"] .app > .topbar > .workspace-heading {flex:1 1 auto;min-width:0;}
+html[data-terma-distribution="android"] .app > .topbar .workspace-heading-title > strong {font-size:14px;}
+html[data-terma-distribution="android"] .app > .topbar .workspace-heading .cmd {font-size:10px;}
+html[data-terma-distribution="android"] .app > .topbar .icon-button {
+  width:30px;min-width:30px;height:36px;min-height:36px;padding:5px;border:0;border-radius:0;
+  background:transparent;box-shadow:none;
+}
+html[data-terma-distribution="android"] .app > .topbar .icon-button svg {width:18px;height:18px;}
+html[data-terma-distribution="android"] .app > .topbar .workspace-quick-connect-button {width:24px;min-width:24px;height:24px;min-height:24px;}
+html[data-terma-distribution="android"] .left-pane {grid-template-rows:minmax(0,1fr);}
+html[data-terma-distribution="android"] .android-app-settings-link {display:flex;align-items:center;gap:8px;width:fit-content;padding:10px 0;color:var(--accent2);text-decoration:none;}
+html[data-terma-distribution="android"] .android-app-settings-link svg {width:18px;height:18px;}
+@media (max-width:760px), (hover:none) and (pointer:coarse) {
+  html[data-terma-distribution="android"] .app {grid-template-columns:minmax(0,1fr);}
+  html[data-terma-distribution="android"] .app > :is(.left-pane,.content) {grid-column:1;}
+  html[data-terma-distribution="android"] .app > :is(.left-pane,.content) {height:var(--mobile-content-height);}
+  html[data-terma-distribution="android"] .mobile-tabs {grid-template-columns:repeat(7,minmax(0,1fr));box-shadow:none;}
+  html[data-terma-distribution="android"] .content.mobile-show > .mobile-back-bar {flex-basis:32px;height:32px;padding:1px 4px;gap:2px;}
+  html[data-terma-distribution="android"] .mobile-workspace-tabs:not([hidden]) {height:30px;gap:2px;}
+  html[data-terma-distribution="android"] #mobileExplorerTabs:not([hidden]) {flex-basis:32px;padding:1px 4px;}
+  html[data-terma-distribution="android"] .terma-workspace-root :is(.mobile-workspace-tab,.mobile-workspace-tab-main,.mobile-workspace-tab-close) {height:30px;min-height:30px;border-radius:0;font-size:11px;}
+  html[data-terma-distribution="android"] .mobile-workspace-tab {min-width:64px;max-width:150px;font-size:11px;border-radius:0;padding-left:4px;}
+  html[data-terma-distribution="android"] .terma-workspace-root .mobile-workspace-tab-close {width:26px;min-width:26px;flex-basis:26px;border-radius:0;}
+  html[data-terma-distribution="android"] .content.mobile-show > .mobile-back-bar > .mobile-back {width:28px;min-width:28px;height:30px;min-height:30px;border:0;border-radius:0;}
+}
+@media (max-width:760px) and (max-height:360px) {
+  html[data-terma-distribution="android"]:has(.panel-local-terminal .xterm-helper-textarea:focus) {--android-workspace-header-height:0px;}
+}
 @media (max-width:760px), (hover:none) and (pointer:coarse) {
   .content.mobile-show > .mobile-back-bar {
     position:relative;

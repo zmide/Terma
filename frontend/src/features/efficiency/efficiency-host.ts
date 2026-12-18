@@ -15,7 +15,7 @@ import {showActionMenu} from '@/shared/action-menu';
 import {requireConfigEncryptionUnlocked} from '@/features/settings/encryption-guard';
 import {notify} from '@/features/efficiency/notification-actions';
 import {refreshIcons} from '@/shared/ui/icon-service';
-import {keepTerminalKeyboardClosed} from '@/shared/browser-ui';
+import {keepTerminalKeyboardClosed, otherConnectionsEnabled} from '@/shared/browser-ui';
 import {currentConnection} from '@/features/connections/connection-selection';
 import {applicationState} from '@/shared/application-state';
 import {openTerminal,focusTerminalSession} from '@/features/terminal/terminal-page';
@@ -114,7 +114,7 @@ export function createEfficiencyHost(): EfficiencyPort {
   return {
     tr: (key, params) => tr(key, params), desktop: () => Boolean(window.termaDesktop), api: (url, options) => api(url, options),
     unlocked: () => requireConfigEncryptionUnlocked(tr('terminal:quick_commands.bar')),
-    snapshot: () => ({connections:applicationState.connections, profiles: applicationState.remoteProfiles, tabs:applicationState.tabs.flatMap(tab=>typeof tab.kind==='string'&&typeof tab.title==='string'?[{...tab,kind:tab.kind,title:tab.title}]:[]), groups: workspaceServices.termaWorkspaceGroups!.list(), snippets: snippetsServices.termaSnippets.service.state.items, workspaces: quickServices.termaNamedWorkspacePresets.items()}),
+    snapshot: () => ({connections:applicationState.connections, profiles: otherConnectionsEnabled() ? applicationState.remoteProfiles : [], tabs:applicationState.tabs.flatMap(tab=>typeof tab.kind==='string'&&typeof tab.title==='string'?[{...tab,kind:tab.kind,title:tab.title}]:[]), groups: workspaceServices.termaWorkspaceGroups!.list(), snippets: snippetsServices.termaSnippets.service.state.items, workspaces: quickServices.termaNamedWorkspacePresets.items()}),
     parse: query => quickServices.termaQuickSshService!.parse(query),
     exact: target => quickServices.termaQuickSshService!.matching(target as QuickSshSearchTarget | null) as Connection[],
     endpoint: target => quickServices.termaQuickSshService!.endpoint(target),

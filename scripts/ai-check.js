@@ -350,7 +350,6 @@ async function main() {
   assert.match(mcpServiceSource, /streamableHttpRequest/);
   assert.match(mcpServiceSource, /function validateMcpArguments/);
   assert.match(mcpServiceSource, /function mcpToolRisk/);
-  assert.match(mcpServiceSource, /runWithReconnect/);
   assert.match(mcpServiceSource, /\? `\$\{command\}\.cmd` : command/);
   const aiRoutesSource = fs.readFileSync(path.join(__dirname, "..", "src", "routes", "ai-routes.ts"), "utf8");
   assert.match(aiRoutesSource, /MCP_LOCAL_REQUIRED/);
@@ -581,8 +580,8 @@ async function main() {
       requestOptions = options;
       return new Response(JSON.stringify({data:[{id:"safe-model"}]}), {status:200, headers:{"content-type":"application/json"}});
     };
-    const routeRequest = {method:"POST"};
-    const routeResponse = {};
+    const routeRequest = Object.assign(new (require("node:events").EventEmitter)(), {method:"POST"});
+    const routeResponse = new (require("node:events").EventEmitter)();
     await handleAiRoutes(routeRequest, routeResponse, "/api/ai/models", {
       isDesktopRequest:() => false,
       isDirectLoopbackRequest:() => true,
@@ -635,6 +634,8 @@ async function main() {
   } finally {
     global.fetch = originalFetch;
   }
+  await require("./ai-transport-check").checkAiTransport();
+  await require("./ai-request-check").checkAiRequestCancellation();
   console.log("AI service boundary check passed: 1M defaults, skills, redaction, streaming, five-attempt recovery, models, and redirect handling");
 }
 

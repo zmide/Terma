@@ -21,5 +21,6 @@ export interface SettingsViewPort {
   securitySettings: any;
   formatBytes: (...args: any[]) => any;
   settingsRoot: HTMLElement | null;
+  workspaceTabKey?: string;
   aboutSettings?: AboutInfo;
 }

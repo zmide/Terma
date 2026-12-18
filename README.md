@@ -41,6 +41,7 @@ Terma is a remote connection workspace for desktop and self-hosted Web environme
 - One data set powers the Electron desktop app, desktop browsers, and mobile Web access, so connection settings do not need to be maintained twice.
 - SSH connections, terminals, SFTP, tunnels, and batch operations share one multi-tab workspace.
 - Desktop packages are available for Windows, macOS, and Linux; Web mode also runs on Linux servers and Termux, with native x64/ARM64 FPKs for fnOS NAS.
+- An Android client embeds the Terma service and uses Miuix native settings, with no server URL or Termux setup. It provides SSH terminals, SFTP and port forwarding, includes the improved host performance panel, supports SSH key management, selective configuration migration and named workspaces, adds an on-device Shell, and can browse authorized folders or receive shared files for copying into its workspace. The Android APK is available for arm64 devices.
 - Supports private-key and password authentication, encrypted configuration, database backup and restore, and SSH config import/export.
 - Desktop and source runs listen only on loopback by default. LAN access can be protected with a password, session management, and trusted-proxy policies; fnOS requires authentication for every browser session.
 
@@ -48,7 +49,7 @@ Terma is a remote connection workspace for desktop and self-hosted Web environme
 
 ### SSH and workspaces
 
-- Group, search, tag, favorite, sort, batch-edit, and health-check SSH connections, with recent-use tracking.
+- Group, search, tag, sort, batch-edit, and health-check SSH connections, with recent-use tracking.
 - Authenticate with passwords, regular or passphrase-protected private keys, and SSH Agent. Terma can read keys from the user `~/.ssh` directory and the runtime data directory, and includes an Ed25519 key-generation and public-key deployment wizard.
 - The first connection displays the SHA-256 host fingerprint for confirmation. Host-key changes produce a prominent warning, and terminals, SFTP, forwarding, and batch commands share the same trust record.
 - Terminals, commands, and forwarding prefer the built-in SSH implementation and fall back to system OpenSSH for compatible OpenSSH-only settings. Structured timeouts, keepalives, and one-hop jump hosts are supported.
@@ -158,6 +159,8 @@ The following requirements apply to source runs. The fnOS FPK uses the official 
 - Git when cloning the repository
 - An OpenSSH client with `ssh` available on the command line
 - XQuartz is required for X11/XDMCP on macOS. Terma can download, verify, and request administrator authorization to install it locally, and can inspect remote X11 state over SSH. macOS RDP requires Windows App or a usable FreeRDP installation. Linux X11 requires a graphical `DISPLAY` and `xauth`; the XDMCP client requires Xephyr, while a complete remote desktop also requires a display manager listening on UDP 177 (LightDM is preferred; GDM 50 and later no longer support XDMCP).
+
+The Android client requires Android 8 or later on arm64 devices and an enabled Android System WebView or Chrome provider at version 113 or later.
 
 Clone the project before running from source:
 

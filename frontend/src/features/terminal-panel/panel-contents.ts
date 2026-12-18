@@ -7,6 +7,8 @@ import {api} from '@/shared/api/workspace-request';
 import {createPerformanceSampler} from './performance-sampler';
 import {createPanelPerformance} from './panel-performance';
 import {createPanelRemoteTerminal} from './panel-remote-terminal';
+import {runtimePreferences, normalizeRuntimeSettingsResponse} from '@/features/settings/runtime-settings-model';
+import {hostPerformanceRefreshIntervalMs, hostPerformanceHistoryRetentionHours} from '../../../../src/shared/host-performance-config';
 
 export function createPanelContents(changed: () => void, text: (key: string) => string, openRemoteTerminal: (connectionId: number) => void) {
   const hosts = new Map<string, HTMLElement>();
@@ -16,7 +18,26 @@ export function createPanelContents(changed: () => void, text: (key: string) => 
   const terminals = new Map<string, ReturnType<typeof createPanelTerminal>>();
   const performance = new Map<string, ReturnType<typeof createPanelPerformance>>();
   const remoteTerminals = new Map<string, ReturnType<typeof createPanelRemoteTerminal>>();
-  const sampler = createPerformanceSampler({request: (id, signal) => api(`/api/connections/${id}/host-performance`, {signal})});
+  const performanceInterval = () => hostPerformanceRefreshIntervalMs(runtimePreferences.snapshot?.saved?.host_performance_refresh_interval_ms);
+  const performanceRetentionHours = () => hostPerformanceHistoryRetentionHours(runtimePreferences.snapshot?.saved?.host_performance_history_hours);
+  const performanceRetention = () => performanceRetentionHours() * 60 * 60 * 1000;
+  const sampler = createPerformanceSampler({request: (id, signal) => api(`/api/connections/${id}/host-performance`, {signal}), interval:performanceInterval, retention:performanceRetention});
+  async function savePerformanceInterval(milliseconds: number) {
+    const result = await api<Record<string, unknown>>('/api/runtime-settings', {method:'PUT', body:JSON.stringify({host_performance_refresh_interval_ms:milliseconds})});
+    runtimePreferences.snapshot = normalizeRuntimeSettingsResponse({...runtimePreferences.snapshot, ...result,
+      saved:result.saved ?? runtimePreferences.snapshot?.saved});
+    sampler.reschedule();
+    for (const panel of performance.values()) panel.refreshPreferences();
+    return performanceInterval();
+  }
+  async function savePerformanceRetention(hours: number) {
+    const result = await api<Record<string, unknown>>('/api/runtime-settings', {method:'PUT', body:JSON.stringify({host_performance_history_hours:hours})});
+    runtimePreferences.snapshot = normalizeRuntimeSettingsResponse({...runtimePreferences.snapshot, ...result,
+      saved:result.saved ?? runtimePreferences.snapshot?.saved});
+    sampler.trimHistory();
+    for (const panel of performance.values()) panel.refreshPreferences();
+    return performanceRetentionHours();
+  }
   function release(key: string, expectedHost?: HTMLElement) {
     const host = hosts.get(key);
     if (expectedHost && host !== expectedHost) return;
@@ -38,7 +59,8 @@ export function createPanelContents(changed: () => void, text: (key: string) => 
     kinds.set(tab.key, tab.kind);
     hosts.set(tab.key, host);
     if (tab.kind === 'performance') {
-      if (!performance.has(tab.key)) performance.set(tab.key, createPanelPerformance(tab.key, sampler, text));
+      if (!performance.has(tab.key)) performance.set(tab.key, createPanelPerformance(tab.key, sampler, text,
+        {interval:performanceInterval, saveInterval:savePerformanceInterval, retention:performanceRetentionHours, saveRetention:savePerformanceRetention}));
       performance.get(tab.key)!.sync(host, target, visible); return;
     }
     if (tab.kind === 'files') {
@@ -88,7 +110,10 @@ export function createPanelContents(changed: () => void, text: (key: string) => 
     control?.focus({preventScroll: true});
     return Boolean(control && document.activeElement === control);
   }
-  return {mount, release, focus, disposeTab, controls: (tab: PanelTab) => terminals.get(tab.key)?.controls() || remoteTerminals.get(tab.key)?.controls() || files.get(tab.key)?.controls() || null,
+  return {mount, release, focus, disposeTab,
+    canSplit: (tab: PanelTab) => terminals.get(tab.key)?.canSplit() ?? false,
+    split: (tab: PanelTab, direction: 'row' | 'column') => terminals.get(tab.key)?.split(direction),
+    controls: (tab: PanelTab) => terminals.get(tab.key)?.controls() || remoteTerminals.get(tab.key)?.controls() || files.get(tab.key)?.controls() || null,
     reconcile(tabs: PanelTab[]) {
       for (const terminal of remoteTerminals.values()) terminal.reconcile();
       const keys = new Set(tabs.map(tab => tab.key));

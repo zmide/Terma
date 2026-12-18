@@ -1,3 +1,4 @@
+import {onPageExit} from '@/shared/page-lifecycle';
 export interface FileNavigationPort {
   tab(key: string): { kind: string } | undefined;
   navigate(kind: 'sftp' | 'local-files', direction: number, key: string): unknown;
@@ -36,5 +37,5 @@ export function createFileNavigation(port: FileNavigationPort) {
 export function installFileNavigation(port: FileNavigationPort) {
   const navigation = createFileNavigation(port);
   navigation.bind();
-  window.addEventListener('beforeunload', () => navigation.dispose(), {once:true});
+  onPageExit(() => navigation.dispose());
 }

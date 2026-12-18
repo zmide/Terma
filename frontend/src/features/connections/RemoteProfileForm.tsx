@@ -51,6 +51,7 @@ export const RemoteProfileForm = defineComponent({
     defaultGroup:{type:String,required:true}
   },
   setup(props) {
+    const android = document.documentElement.dataset.termaDistribution === 'android';
     const tr = (key: string, options: Record<string, any> = {}) => props.scope.tr(`remote:auto.${key}`, options);
     const initialProtocol = () => String(props.profile.protocol || 'rdp');
     const makeDraft = (profile: any) => {
@@ -120,7 +121,7 @@ export const RemoteProfileForm = defineComponent({
     }; 
     const formOptions=(kind:string)=>profileOptions({...draft.value,remote_protocol:kind},props.profile as RemoteProfile);
     onMounted(() => {
-      if(initialProtocol()==='serial') scanSerialPorts().catch(()=>{});
+      if(initialProtocol()==='serial') void service.scan({notifyEmpty:!android});
     });
     watch(() => props.profile, () => {
       draft.value=makeDraft(props.profile);
@@ -193,8 +194,8 @@ export const RemoteProfileForm = defineComponent({
       return h('div',{class:'remote-protocol-guide'},[
         h('span',{class:'remote-protocol-guide-icon'},[connectionIcon('monitor-up')]),
         h('div',null,[h('span',{class:'remote-protocol-guide-tag'},tr('local_requirement',{defaultValue:'本机要求'})),
-          h('strong',null,tr('xdmcp_local_xserver_required',{defaultValue:'运行 Terma 的设备必须有可用的本机 X Server'})),
-          h('small',null,tr('xdmcp_local_xserver_hint',{defaultValue:'Linux 常用 Xephyr，macOS 使用 XQuartz，Windows 需要已安装并启动的 X Server；XDMCP 不依赖 SSH X11 转发，后者也不是 XDMCP 客户端。'}))])
+          h('strong',null,tr(android ? 'android_xdmcp_local_display' : 'xdmcp_local_xserver_required')),
+          h('small',null,tr(android ? 'android_xdmcp_launch_help' : 'xdmcp_local_xserver_hint'))])
       ]);
     };
     const protocolOptions = () => {
@@ -257,11 +258,11 @@ export const RemoteProfileForm = defineComponent({
           resolutionFields('remote_xdmcp',options,visible,xdmcpPreset,(value:string)=>xdmcpPreset.value=value),
           h('div',{class:'grid'},[
             field(tr('local_address',{defaultValue:'本地地址'}),input('remote_xdmcp_local_address',options.local_address||'',{placeholder:tr('automatic_select',{defaultValue:'自动选择'})}),'remote_xdmcp_local_address'),
-            h('div',{class:'remote-display-help'},tr('xdmcp_resize_hint',{defaultValue:'Linux 和 macOS 的 Xephyr 可随窗口调整；Windows 会使用所选初始尺寸打开，不能可靠动态调整。XDMCP/X11 没有通用帧率限制。'}))
+            h('div',{class:'remote-display-help'},tr(android ? 'android_xdmcp_resize_hint' : 'xdmcp_resize_hint'))
           ]),
           h('div',{class:'xdmcp-session-auto'},[connectionIcon('sparkles'),h('span',null,tr('xdmcp_session_auto',{defaultValue:'桌面会话由远端登录界面自动提供'}))]),desktopGuide('xdmcp'),
-          h('div',{class:'connection-test-status'},tr('xdmcp_management_hint',{defaultValue:'SSH 管理连接可使用私钥、SSH Agent 或密码完成探测和配置；XDMCP 图形登录由远端显示管理器验证，通常仍需输入桌面账号和密码。'})),
-          h('div',{class:'connection-test-status warning'},tr('xdmcp_security_warning',{defaultValue:'XDMCP 不加密，只应在可信局域网使用；跨公网请使用 SSH X11、RDP 或 VNC。'}))
+          h('div',{class:'connection-test-status'},tr(android ? 'android_xdmcp_management_hint' : 'xdmcp_management_hint')),
+          h('div',{class:'connection-test-status warning'},tr(android ? 'android_xdmcp_security_warning' : 'xdmcp_security_warning'))
         ];
       }
       if(protocol.value==='ftp') return [
@@ -278,10 +279,15 @@ export const RemoteProfileForm = defineComponent({
         ]),h('div',{class:'connection-test-status warning'},tr('telnet_warning',{defaultValue:'Telnet 不加密用户名、密码和终端内容，只应在可信内网或加密隧道中使用。'}))
       ];
       return [
+        android ? h('p',{class:'protocol-mode-note'},tr('android_serial_hint')) : null,
         h('div',{class:'grid'},[
           field(tr('serial_device',{defaultValue:'串口设备'}),h('div',{class:'upload-line serial-device-controls'},[
             h('div',{class:'field-dropdown'},[
-              input('remote_serial_path',options.path||'',{list:service.state.ports.length?'remoteSerialPorts':undefined,placeholder:tr('serial_device_placeholder',{defaultValue:'COM3 或 /dev/ttyUSB0'})}),
+              android ? select('remote_serial_path',options.path||'',
+                [['',tr('android_serial_select')],...(options.path && !service.state.ports.some(port=>port.path===options.path)
+                  ? [[String(options.path),tr('android_serial_reselect')] as [string,string]] : []),
+                  ...service.state.ports.map(port=>[port.path,port.friendly_name||port.manufacturer||port.path] as [string,string])])
+                : input('remote_serial_path',options.path||'',{list:service.state.ports.length?'remoteSerialPorts':undefined,placeholder:tr('serial_device_placeholder',{defaultValue:'COM3 或 /dev/ttyUSB0'})}),
               service.state.ports.length?connectionIcon('chevron-down'):null
             ]),
             h('datalist',{id:'remoteSerialPorts'},service.state.ports.map(port=>h('option',{value:port.path},port.manufacturer||port.friendly_name||port.path))),
@@ -291,7 +297,7 @@ export const RemoteProfileForm = defineComponent({
         ]),
         h('div',{class:'grid3'},[
           field(tr('data_bits',{defaultValue:'数据位'}),select('remote_data_bits',options.data_bits||8,[['8','8'],['7','7'],['6','6'],['5','5']]),'remote_data_bits'),
-          field(tr('stop_bits',{defaultValue:'停止位'}),select('remote_stop_bits',options.stop_bits||1,[['1','1'],['1.5','1.5'],['2','2']]),'remote_stop_bits'),
+          field(tr('stop_bits',{defaultValue:'停止位'}),select('remote_stop_bits',options.stop_bits||1,android ? [['1','1'],['2','2']] : [['1','1'],['1.5','1.5'],['2','2']]),'remote_stop_bits'),
           field(tr('parity',{defaultValue:'校验位'}),select('remote_parity',options.parity||'none',[['none',tr('parity_none',{defaultValue:'无'})],['even',tr('parity_even',{defaultValue:'偶'})],['odd',tr('parity_odd',{defaultValue:'奇'})],['mark','Mark'],['space','Space']]),'remote_parity')
         ]),
         h('div',{class:'grid'},[
@@ -334,7 +340,7 @@ export const RemoteProfileForm = defineComponent({
               rdpPreset.value=presetFor(next==='rdp'&&initialProtocol()==='rdp'?profile.options:{});
               xdmcpPreset.value=presetFor(next==='xdmcp'&&initialProtocol()==='xdmcp'?profile.options:{});
               if(next==='vnc') {quality.value=Number(initialProtocol()==='vnc'?profile.options?.quality??8:8);qualityPreset.value=quality.value===6?'smooth':quality.value===8?'balanced':'custom';}
-              if(next==='serial')scanSerialPorts().catch(()=>{});
+              if(next==='serial')void service.scan({notifyEmpty:!android});
             }}),'remote_protocol'),
             field(tr('name',{defaultValue:'名称'}),input('remote_name',profile.name||'',{required:true,placeholder:tr('protocol_connection',{protocol:title,defaultValue:`${title} 连接`})}),'remote_name'),
             field(tr('group',{defaultValue:'分组'}),select('remote_group',selectedGroup,[...groups.map((name:string)=>[name,groupLabel(name)] as [string,string]),['__new_group__',tr('new_group',{defaultValue:'新增分组...'})]],{onChange:changeGroup}),'remote_group')

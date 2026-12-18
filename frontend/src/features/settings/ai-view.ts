@@ -1,10 +1,10 @@
-import { defineComponent, h, mergeProps, type PropType, type VNodeChild } from 'vue';
+import { defineComponent, h, mergeProps, onBeforeUnmount, type PropType, type VNodeChild } from 'vue';
 import { TermaButton } from '@/shared/ui/TermaButton';
 import { settingsIcon } from './settings-icon';
 import type { SettingsViewPort } from './settings-port';
 import { normalizeAiSettingsResponse } from './ai-settings-model';
 import { AiProviderSettings } from './AiProviderSettings';
-import { aiSettingsBusy, aiTestResult, runAiSettingsAction, syncAiSettingsDetails } from './ai-settings-actions';
+import { aiSettingsBusy, aiTestResult, cancelAiSettingsRequests, runAiSettingsAction, syncAiSettingsDetails } from './ai-settings-actions';
 import { AiPermission, AiUserSkills } from './AiPermissionSkills';
 import { AiMcpSettings } from './AiMcpSettings';
 import { aiPermissionSkills } from './ai-permission-skills-draft';
@@ -14,20 +14,30 @@ const SettingsWithSaveLock = defineComponent({
     props:{component:{type:Object,required:true}, scope:{type:Object as PropType<SettingsViewPort>,required:true}},
     setup:props => () => {
         const {scope} = props;
-        return h(props.component,{tr:(key:string,options?:Record<string,unknown>) => scope.tr(key,options),saving:aiSettingsBusy.save});
+        return h(props.component,{tr:(key:string,options?:Record<string,unknown>) => scope.tr(key,options),saving:aiSettingsBusy.save,
+            ...(props.component === AiMcpSettings ? {android:scope.runtimeSettings?.distribution === 'android'} : {})});
     }
 });
 
 const AiSettingsActions = defineComponent({
     props: { scope: {type:Object as PropType<SettingsViewPort>, required:true} },
     setup(props) {
+        const root = props.scope.settingsRoot;
+        const changed = () => queueMicrotask(() => {
+            if (root && (!root.isConnected || !root.checkVisibility())) cancelAiSettingsRequests(root);
+        });
+        window.addEventListener('terma:workspace-target-changed', changed);
+        onBeforeUnmount(() => {
+            window.removeEventListener('terma:workspace-target-changed', changed);
+            if (root) cancelAiSettingsRequests(root);
+        });
         const tr = (key: string) => props.scope.tr('settings:ai.' + key);
         return () => [h('pre',{id:'terminalAiTestResult',class:'terminal-ai-test-result',hidden:!aiTestResult.visible},aiTestResult.text),
             h('div',{class:'actions terminal-ai-settings-actions'},[
                 h(TermaButton,{id:'terminalAiSaveBtn',class:'primary',loading:aiSettingsBusy.save,disabled:aiSettingsBusy.save || Boolean(mcpDraft.busy) || aiPermissionSkills.confirming,
                     onClick:(event:MouseEvent)=>runAiSettingsAction('save',event,props.scope.tr)},()=>[settingsIcon('save'),h('span',tr('save'))]),
                 h(TermaButton,{id:'terminalAiTestBtn',loading:aiSettingsBusy.test,disabled:aiSettingsBusy.test||aiSettingsBusy.save,
-                    onClick:(event:MouseEvent)=>runAiSettingsAction('test',event,props.scope.tr)},()=>[settingsIcon('message-circle'),h('span',tr('test'))])
+                    onClick:(event:MouseEvent)=>runAiSettingsAction('test',event,props.scope.tr,props.scope.workspaceTabKey)},()=>[settingsIcon('message-circle'),h('span',tr('test'))])
             ])];
     }
 });

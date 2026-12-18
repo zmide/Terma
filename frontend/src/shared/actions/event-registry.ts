@@ -97,8 +97,11 @@ export function installEventRegistry(port:DelegatedEventPort): EventRegistry {
   const registry = createEventRegistry();
   sharedServices.termaEventRegistry = registry;
   window.dispatchEvent(new CustomEvent('terma-events-ready'));
-  const dispose = bindDelegatedEvents(registry, port);
-  window.addEventListener('beforeunload', dispose, {once: true});
+  let dispose: (() => void) | undefined = bindDelegatedEvents(registry, port);
+  // A WebView can cancel navigation after beforeunload (external browser,
+  // downloads, native settings). Only a committed page exit releases input.
+  window.addEventListener('pagehide', () => { dispose?.(); dispose = undefined; });
+  window.addEventListener('pageshow', () => { dispose ??= bindDelegatedEvents(registry, port); });
   return registry;
 }
 

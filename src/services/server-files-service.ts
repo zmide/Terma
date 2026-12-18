@@ -2,6 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import crypto from "node:crypto";
 import { publicError } from "../public-error";
+import { isAndroidDistribution } from "../infrastructure/distribution-policy";
+import { publishFileNoReplace } from "../infrastructure/file-publish";
 
 const config = require("../config");
 const local = require("../local-files");
@@ -17,17 +19,21 @@ function real(value: string): string { return fs.existsSync(value) ? fs.realpath
 let computerRoots: {expires:number; paths:string[]} = {expires:0,paths:[]};
 
 export function serverFileRoots(): {id:string; directory:string; name:string; root_kind:string}[] {
+  // SAF trees are addressed by the Android content resolver, never filesystem
+  // paths. Keep the shared file API inside its dedicated workspace; exposing
+  // "/" would also expose app-private files on the application's own UID.
+  const android = isAndroidDistribution();
   const workspace = path.join(config.DATA_DIR, "files");
   if (!fs.existsSync(workspace)) fs.mkdirSync(workspace, {recursive:true, mode:0o700});
   if (fs.lstatSync(workspace).isSymbolicLink()) throw denied();
   let supplied: unknown = [];
-  if (process.env.TERMA_FILE_ROOTS) {
+  if (!android && process.env.TERMA_FILE_ROOTS) {
     try { supplied = JSON.parse(process.env.TERMA_FILE_ROOTS); } catch { throw denied(); }
     if (!Array.isArray(supplied) || supplied.length > 32) throw denied();
   }
   const platform = process.env.TERMA_DISTRIBUTION === "fnos"
     ? [process.env.TRIM_DATA_ACCESSIBLE_PATHS, process.env.TRIM_DATA_SHARE_PATHS].flatMap(value => String(value || "").split(":")) : [];
-  const fullDevice=process.env.TERMA_DISTRIBUTION!=="fnos" && !process.env.TERMA_FILE_ROOTS;
+  const fullDevice=!android && process.env.TERMA_DISTRIBUTION!=="fnos" && !process.env.TERMA_FILE_ROOTS;
   if(fullDevice && computerRoots.expires<Date.now()) computerRoots={expires:Date.now()+30000,paths:local.listLocalComputer({page_size:200}).entries.filter((entry:any)=>entry.ready!==false).map((entry:any)=>entry.path)};
   const system=fullDevice ? computerRoots.paths : [];
   return [...new Set([workspace, ...(supplied as string[]), ...platform, ...system].filter(value => typeof value === "string" && path.isAbsolute(value)))].flatMap(value => {
@@ -108,6 +114,21 @@ export function validateServerReceiveTarget(directory: string, source: string, t
   const actualDirectory=serverFilePath(directory);
   if(path.relative(actualDirectory,path.dirname(target)) || path.relative(serverFilePath(directory+"/"+serverFileName(path.basename(target)),{missing:true,mutable:true}),target))throw denied();
   if(overwrite && fs.existsSync(target) && (!fs.lstatSync(target).isFile() || !fs.lstatSync(source).isFile()))throw publicError("SERVER_FILES_OVERWRITE_FILE_ONLY","覆盖仅适用于同名文件；文件夹请选择重命名",{},409);
+}
+
+/** Publish a fully received temporary file without replacing a concurrent destination. */
+export function commitServerFileUpload(temporary: string, virtual: string): void {
+  const target = serverFilePath(virtual, {missing:true, mutable:true});
+  if (path.dirname(temporary) !== path.dirname(target)
+    || !/^\.terma-upload-[a-f0-9-]{36}$/.test(path.basename(temporary))) throw denied();
+  try {
+    publishFileNoReplace(temporary, target);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+      throw publicError("FILE_NAME_EXISTS", `目标名称已存在：${path.basename(target)}`, {}, 409);
+    }
+    throw error;
+  }
 }
 
 export function serverFileTree(value: string, counter = {count:0}): void {

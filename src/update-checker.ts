@@ -159,7 +159,9 @@ function cachedResult(cache, packageInfo) {
     update_available: updateAvailable,
     republished_available: latest.normalized === current.normalized && cachedRevision > currentRevision,
     ignored_version: ignored?.normalized || "",
-    update_ignored: Boolean(updateAvailable && ignored?.normalized === latest.normalized),
+    update_ignored: Boolean(ignored?.normalized === latest.normalized && (updateAvailable ||
+      latest.normalized === current.normalized && cachedRevision > currentRevision &&
+      Number(cache.ignored_release_revision || 0) >= cachedRevision)),
     from_cache: true,
     source: "github"
   };
@@ -225,7 +227,8 @@ function createUpdateChecker(options: any = {}) {
     if ((!result.update_available && !result.republished_available) || !onUpdate) return;
     const cache = readCache();
     const ignored = parseVersion(cache.ignored_latest_version);
-    if (result.update_available && ignored?.normalized === result.latest_version) return;
+    if (ignored?.normalized === result.latest_version && (result.update_available ||
+      Number(cache.ignored_release_revision || 0) >= Number(result.release_revision || 0))) return;
     if (result.republished_available) {
       const marker = `${result.latest_version}:${Number(result.release_revision || 0)}`;
       if (String(cache.notified_republished_release || "") === marker) return;
@@ -326,12 +329,13 @@ function createUpdateChecker(options: any = {}) {
   async function setIgnoredCurrentVersion(enabled) {
     const cache = readCache();
     const current = cachedResult(cache, packageInfo);
-    if (enabled && (!current?.update_available || !current.latest_version)) {
+    if (enabled && (!(current?.update_available || current?.republished_available) || !current.latest_version)) {
       throw new Error("当前没有可忽略的新版本");
     }
     await saveCacheAsync({
       ...cache,
-      ignored_latest_version: enabled ? current.latest_version : ""
+      ignored_latest_version: enabled ? current.latest_version : "",
+      ignored_release_revision: enabled ? Number(current.release_revision || 0) : 0
     });
     return cachedResult(readCache(), packageInfo);
   }

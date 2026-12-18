@@ -1,10 +1,14 @@
 import {terminalServices} from '@/features/terminal/installed-services';
 import type { TerminalSessionCoreConnection, TerminalSessionCoreSession, TerminalSessionCoreSocket } from './terminal-session-core-service';
+import {createSshAuthenticationController} from './ssh-authentication-controller';
+import type {SshHostTrustChallenge, SshHostTrustMode} from '../settings/ssh-host-trust-dialog-service';
 
 type Disposable = { dispose(): void };
 type TerminalChunk = string | Uint8Array;
 export type TerminalTransportConnection = TerminalSessionCoreConnection & {
   id: number;
+  name?: string;
+  ssh_host?: string;
   terminal_encoding?: string;
   quick_token?: string;
 };
@@ -23,6 +27,7 @@ export type TerminalTransportSession = TerminalSessionCoreSession & {
 };
 
 export interface TerminalTransportPort {
+  confirmHost?(challenge: SshHostTrustChallenge, signal: AbortSignal): Promise<SshHostTrustMode>;
   openState: number;
   isCurrent(key: string, session: TerminalTransportSession): boolean;
   tr(key: string): string;
@@ -78,6 +83,7 @@ export function createTerminalTransportService(port: TerminalTransportPort) {
       dispose() {
         if (disposed) return;
         disposed = true;
+        authentication.dispose();
         for (const [name, listener] of listeners) socket.removeEventListener(name, listener);
         for (const disposable of disposables) {
           try { disposable.dispose(); }
@@ -96,6 +102,11 @@ export function createTerminalTransportService(port: TerminalTransportPort) {
       try { socket.send(value); }
       catch { if (current()) output('terminal:system.websocket_failed'); }
     };
+    const authentication = createSshAuthenticationController({
+      active, name:String(connection.name || connection.ssh_host || ''),
+      send: value => send(JSON.stringify(value)), confirmHost:port.confirmHost,
+      cancelled: () => { session.authenticationFailed = true; }
+    });
 
     function controlMessage(data: string) {
       let control: unknown;
@@ -103,6 +114,7 @@ export function createTerminalTransportService(port: TerminalTransportPort) {
       catch { return; } // Reserved malformed control frames must never reach the terminal.
       if (!control || typeof control !== 'object' || Array.isArray(control)) return;
       const message = control as Record<string, unknown>;
+      if (authentication.handle(message)) return;
       if (message.type !== 'terminal-session' || typeof message.state !== 'string') return;
       session.serverSessionState = message.state;
       if (message.state === 'reconnected') {
@@ -142,11 +154,12 @@ export function createTerminalTransportService(port: TerminalTransportPort) {
     function close() {
       if (!active()) return;
       closed = true;
+      authentication.dispose();
       session.connected = false;
       if (session.remoteSessionEnded) port.markEnded(session);
       port.cancelDirectory(session);
       port.closeZmodem(session);
-      const reconnect = port.supportsReconnect(connection, session) && !session.remoteSessionEnded;
+      const reconnect = !authentication.cancelled && port.supportsReconnect(connection, session) && !session.remoteSessionEnded;
       if (reconnect) session.expectingReattach = true;
       if (!reconnect || Number(session.autoReconnectAttempts || 0) === 0) {
         output(reconnect ? 'terminal:system.closed_auto_reconnect' : 'terminal:system.closed_reconnect');
@@ -158,7 +171,7 @@ export function createTerminalTransportService(port: TerminalTransportPort) {
         connection.quick_token = '';
         output('terminal:system.quick_credentials_expired');
       }
-      if (session.authenticationFailed && session.credentialRepairPromptAttempt !== attempt) {
+      if (!authentication.cancelled && session.authenticationFailed && session.credentialRepairPromptAttempt !== attempt) {
         session.credentialRepairPromptAttempt = attempt;
         output(connection.quick_connection ? 'terminal:system.quick_auth_repair_opening' : 'terminal:system.auth_repair_opening');
         queueMicrotask(() => {
@@ -188,7 +201,7 @@ export function createTerminalTransportService(port: TerminalTransportPort) {
       listen('close', close);
       listen('error', () => { if (active()) output('terminal:system.websocket_failed'); });
       session.inputDisposable = session.term.onData(data => {
-        if (!current() || port.prepareZmodemInput(session, data)) return;
+        if (!current() || authentication.busy || port.prepareZmodemInput(session, data)) return;
         const prepared = port.takeZmodemInput(session, data);
         if (port.interceptPaste(key, connection.id, prepared)) return;
         const beforeCtrl = port.ctrlActive();

@@ -1,4 +1,5 @@
 import type {Api,Translate} from '../operations/operations-types';
+import type {SshAuthenticationPort} from '../terminal/ssh-authentication-controller';
 export interface BatchConnection {id:number;name:string;ssh_host:string;ssh_user:string;ssh_port:number;group_name:string}
 export interface CommandTemplate {id:string;name:string;command:string;description:string}
 export interface BatchScope {owner:object;key:string;valid():boolean;active():boolean}
@@ -8,6 +9,7 @@ export interface BatchPort {
   socket():BatchSocket;notify(text:string,kind:'info'|'error'|'success'):void;error(value:unknown,fallback:string):string;
   copy(text:string):Promise<unknown>;paste():Promise<string>;download(text:string,format:'txt'|'json'):void;openLog(path:string,label:string):void;
   groupName(name:string):string;open():void;
+  confirmHost?:SshAuthenticationPort['confirmHost'];
 }
 export interface BatchDraft {command:string;templateId:string;timeout:string;selected:Set<number>}
 export interface BatchResult {id:number;name:string;host:string;output:string;ok:boolean|null;state:string;started:boolean;exit_code:number|null;error:string;issue:Record<string,unknown>|null;elapsed_ms:number|null}

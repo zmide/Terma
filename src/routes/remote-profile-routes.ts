@@ -1,4 +1,8 @@
 import { IncomingMessage, ServerResponse } from "node:http";
+import {requireAndroidLocalHardwareRequest} from "../infrastructure/android-local-request";
+import {isAndroidDistribution} from "../infrastructure/distribution-policy";
+import {launchAndroidRdp} from "../services/android-rdp-service";
+import {publicError} from "../public-error";
 
 interface RemoteProfileRouteDependencies {
   configureRdpServerForConnection(connection: any, data: any): Promise<any>;
@@ -211,6 +215,7 @@ export async function handleRemoteProfileRoutes(
   }
   if (method === "POST" && parts.length === 4 && parts[3] === "test") {
     const profile = dependencies.getRemoteProfile(id);
+    if (profile.protocol === "serial") requireAndroidLocalHardwareRequest(request);
     if (profile.protocol === "ftp") {
       dependencies.sendJson(response, await dependencies.testFtpProfile(id));
       return true;
@@ -321,6 +326,17 @@ export async function handleRemoteProfileRoutes(
   }
   if (method === "POST" && parts.length === 4 && parts[3] === "launch") {
     const profile = dependencies.getRemoteProfile(id);
+    if (isAndroidDistribution() && profile.protocol === "rdp") {
+      requireAndroidLocalHardwareRequest(request);
+      const data = await dependencies.readJson(request);
+      // Only an existing encrypted profile may supply the endpoint or saved password.
+      if (!data || typeof data !== "object" || Array.isArray(data) || Object.keys(data).length)
+        throw publicError("ANDROID_RDP_INVALID", "Android RDP 启动请求只接受已保存配置", {}, 400);
+      const result = launchAndroidRdp(profile);
+      dependencies.updateRemoteProfileUsage(id);
+      dependencies.sendJson(response, result);
+      return true;
+    }
     if (!dependencies.isDesktopCapabilityRequest(request, "remote-client")) {
       dependencies.sendJson(response, {error:"系统图形客户端只能由获得临时授权的本机浏览器或 Terma 桌面端打开"}, 403);
       return true;

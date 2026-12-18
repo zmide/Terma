@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
+const {spawnSync} = require("node:child_process");
 const { readFrontendDomain } = require("./frontend-source");
 
 const {
@@ -24,11 +25,14 @@ assert.match(command, /display-message -p/);
 assert.match(command, /capture-pane -p -J -S "-\$terma_history" -E -1/);
 assert.doesNotMatch(command, /capture-pane -e -p -S -2000/, "tmux reconnect should replay history only, not duplicate the visible pane");
 assert.match(command, /new-session -d -s 'terma-work-main_1'/);
-assert.match(command, /set-option -t 'terma-work-main_1' status off/);
-assert.match(command, /set-option -t 'terma-work-main_1' mouse off/);
-assert.match(command, /attach-session -t 'terma-work-main_1'/);
+assert.match(command, /set-option -t '=terma-work-main_1:' status off/);
+assert.match(command, /set-option -t '=terma-work-main_1:' mouse off/);
+assert.match(command, /display-message -p -t '=terma-work-main_1:' '#\{history_size\}'/);
+assert.match(command, /capture-pane[^\n]*?-t '=terma-work-main_1:'/);
+assert.match(command, /attach-session -t '=terma-work-main_1'/);
+assert.doesNotMatch(command, /-t 'terma-work-main_1'/, "tmux targets must use exact identities, including pane/history operations");
 assert.match(command, /sh -lc/);
-assert.match(terminalSessionTerminateCommand(persistent), /tmux kill-session -t 'terma-work-main_1'/);
+assert.match(terminalSessionTerminateCommand(persistent), /tmux kill-session -t '=terma-work-main_1'/);
 assert.throws(() => terminalSessionTerminateCommand({...persistent, terminal_session_id:"x'"}), /会话 ID 无效/);
 const screenCommand = buildTerminalSessionCommand({...persistent, terminal_session_backend:"screen", terminal_session_replay_lines:3200}, "exec /bin/sh -il");
 assert.match(screenCommand, /hardcopy -h/);
@@ -36,6 +40,55 @@ assert.match(screenCommand, /screen -h 3200 -dmS 'terma-work-main_1'/);
 assert.match(screenCommand, /rm -f \"\$terma_screen_dump\"/);
 const screenHotReconnectCommand = buildTerminalSessionCommand({...persistent, terminal_session_backend:"screen", terminal_session_replay:false}, "exec /bin/sh -il");
 assert.doesNotMatch(screenHotReconnectCommand, /hardcopy -h/);
+
+const shell = process.platform === "win32" ? path.join(process.env.ProgramFiles || "C:/Program Files", "Git/bin/sh.exe") : "/bin/sh";
+if (fs.existsSync(shell)) {
+  const quote = value => "'" + value.replaceAll("'", "'\\''") + "'";
+  const screenConfig = {...persistent, terminal_session_backend:"screen"};
+  const terminate = terminalSessionTerminateCommand(screenConfig);
+  const executeScreen = (command, listing, failure = 0) => spawnSync(shell, ["-s"], {
+    input:`TERMA_TEST_LIST=${quote(listing)}
+screen() {
+  case "$1" in
+    -ls) printf '%s\\n' "$TERMA_TEST_LIST";;
+    -S) printf 'TARGET:%s:%s\\n' "$2" "$4";;
+    -x) printf 'ATTACH:%s\\n' "$2";;
+    -h) printf 'CREATE:%s\\n' "$4"; [ ${failure} -eq 0 ] || return ${failure};
+        TERMA_TEST_LIST="$TERMA_TEST_LIST
+999.terma-work-main_1 (Detached)";;
+    *) return 99;;
+  esac
+}
+${command}\n`,
+    encoding:"utf8"
+  });
+  const neighbour = "123.terma-work-main_1-extra (Detached)";
+  const absent = executeScreen(terminate, neighbour);
+  assert.equal(absent.status, 0, absent.stderr);
+  assert.equal(absent.stdout, "", "Terminating an absent identity must leave prefix neighbours alone");
+  for (const suffix of ["", "\n" + neighbour]) {
+    const listing = "456.terma-work-main_1 (Attached)" + suffix;
+    const stopped = executeScreen(terminate, listing);
+    assert.equal(stopped.status, 0, stopped.stderr);
+    assert.equal(stopped.stdout, "TARGET:456.terma-work-main_1:quit\n");
+    const attached = executeScreen(screenHotReconnectCommand, listing);
+    assert.equal(attached.status, 0, attached.stderr);
+    assert.equal(attached.stdout, "ATTACH:456.terma-work-main_1\n");
+  }
+  const created = executeScreen(screenHotReconnectCommand, neighbour);
+  assert.equal(created.status, 0, created.stderr);
+  assert.equal(created.stdout, "CREATE:terma-work-main_1\nATTACH:999.terma-work-main_1\n");
+  const failedCreation = executeScreen(screenHotReconnectCommand, neighbour, 7);
+  assert.equal(failedCreation.status, 7);
+  assert.doesNotMatch(failedCreation.stdout, /ATTACH/);
+  const duplicate = "456.terma-work-main_1 (Attached)\n789.terma-work-main_1 (Detached)";
+  for (const command of [terminate, screenHotReconnectCommand]) {
+    const rejected = executeScreen(command, duplicate);
+    assert.equal(rejected.status, 1);
+    assert.equal(rejected.stdout, "", "Ambiguous exact identities must not attach, create or quit a Shell");
+  }
+  console.log("screen 命令实执行通过：完整身份、相似名称保护、重复身份拒绝和创建失败");
+} else console.warn("SKIP screen shell execution: POSIX shell unavailable");
 
 const outputFilter = {};
 assert.equal(filterTerminalSessionOutput(outputFilter, Buffer.from("before\x1b[?10")).toString(), "before");

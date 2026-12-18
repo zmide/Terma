@@ -10,6 +10,8 @@ const { runSshCommandForConnection, securePrivateKeyPermissions } = require("./s
 const { buildRemotePosixCommand } = require("./remote-posix");
 const { ensurePrivateDirectory } = require("./storage-permissions");
 const { publicError } = require("./public-error");
+const { isAndroidDistribution } = require("./infrastructure/distribution-policy");
+const { updateAndroidKeyPassphrase } = require("./services/android-key-passphrase-service");
 const { readManagedPublicKey, publicKeyText, assertPublicCompanion, writeManagedPublicKey } = require("./services/ssh-key-public-service");
 
 const KEY_TYPES = Object.freeze({
@@ -254,12 +256,19 @@ async function updateManagedKey(file, scope, userKeysEnabled = false, data:any =
   const nextPassphrase = String(data.new_passphrase || "");
   if (currentPassphrase.length > 256 || nextPassphrase.length > 256 || /[\0\r\n]/.test(currentPassphrase + nextPassphrase)) throw publicError("SSH_KEY_PASSPHRASE_INVALID", "私钥口令不能超过 256 个字符，且不能包含换行或空字符");
   const before = managedKeyMetadata(target, scope);
-  const parsed = readManagedPublicKey(target, currentPassphrase);
-  if (!parsed) throw publicError("SSH_KEY_PUBLIC_UNAVAILABLE", "无法读取公钥，请确认私钥格式及对应公钥文件");
   const passphraseRequested = Boolean(data.change_passphrase) || Boolean(currentPassphrase) || Boolean(nextPassphrase);
+  const android = isAndroidDistribution();
+  // Android decrypts only in its bounded worker. Public OpenSSH data and
+  // companion files can be inspected without running a password KDF here.
+  let parsed = readManagedPublicKey(target, android ? undefined : currentPassphrase);
+  if (!parsed && !(android && passphraseRequested)) throw publicError("SSH_KEY_PUBLIC_UNAVAILABLE", "无法读取公钥，请确认私钥格式及对应公钥文件");
   if (passphraseRequested) {
     if (before.has_passphrase && !currentPassphrase) throw publicError("SSH_KEY_PASSPHRASE_REQUIRED", "请输入当前私钥口令");
-    await runSshKeygenPassphrase(target, currentPassphrase, nextPassphrase);
+    if (android) {
+      const publicKey = await updateAndroidKeyPassphrase(target, currentPassphrase, nextPassphrase, parsed?.getPublicSSH());
+      parsed = utils.parseKey(publicKey);
+    }
+    else await runSshKeygenPassphrase(target, currentPassphrase, nextPassphrase);
   }
   const publicPath = `${target}.pub`;
   assertPublicCompanion(target);

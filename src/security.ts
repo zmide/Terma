@@ -1,3 +1,5 @@
+import {androidX11Available} from "./infrastructure/android-x11-authorization";
+import {isAndroidLocalRequest} from "./infrastructure/android-local-request";
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const net = require("node:net");
@@ -6,7 +8,7 @@ const path = require("node:path");
 const { DATA_DIR } = require("./config");
 const { LOGIN_PROTECTION_LIMITS, LoginRateLimiter, SessionStore } = require("./auth-protection");
 const { localDirectDesktopIntegrationDecision, normalizeActualListenHosts } = require("./desktop-integration-policy");
-const { isFnosDistribution, assertDistributionSecurityOptions } = require("./infrastructure/distribution-policy");
+const { isFnosDistribution, isAndroidDistribution, isManagedAppDistribution, assertDistributionSecurityOptions } = require("./infrastructure/distribution-policy");
 const { ensurePrivateDirectory, ensurePrivateFile } = require("./storage-permissions");
 const { inspectRequestOrigin, validateFnosRelayOrigins, fnosRelayOriginAllowed } = require("./infrastructure/request-origin-policy");
 const { publicError } = require("./public-error");
@@ -212,12 +214,12 @@ function readSecuritySettings() {
     return {
       ...defaultSettings(),
       ...stored,
-      auth_mode:isFnosDistribution() ? "always" : authMode,
-      lan_auth_enabled:isFnosDistribution() || authMode !== "off",
+      auth_mode:isManagedAppDistribution() ? "always" : authMode,
+      lan_auth_enabled:isManagedAppDistribution() || authMode !== "off",
       ...normalizeEncryptionState(stored),
       secure_cookie_mode: ["auto", "always", "never"].includes(String(stored?.secure_cookie_mode)) ? String(stored.secure_cookie_mode) : "auto",
       origin_protocol_check_enabled: stored?.origin_protocol_check_enabled !== false,
-      local_direct_desktop_integration_enabled: !isFnosDistribution() && stored?.local_direct_desktop_integration_enabled === true,
+      local_direct_desktop_integration_enabled: !isManagedAppDistribution() && stored?.local_direct_desktop_integration_enabled === true,
       trusted_proxy_addresses: normalizeTrustedProxyAddresses(stored?.trusted_proxy_addresses),
       allowed_hosts: normalizeAllowedHosts(stored?.allowed_hosts),
       fnos_relay_origins: normalizeFnosRelayOrigins(stored?.fnos_relay_origins),
@@ -231,7 +233,7 @@ function readSecuritySettings() {
       global_login_max_failures: normalizeBoundedInteger(stored?.global_login_max_failures, 50, { ...LOGIN_PROTECTION_LIMITS.globalMaxFailures, min:1 }),
       global_login_window_seconds: normalizeBoundedInteger(stored?.global_login_window_seconds, 5 * 60, LOGIN_PROTECTION_LIMITS.globalWindowSeconds),
       global_login_lock_seconds: normalizeBoundedInteger(stored?.global_login_lock_seconds, 60, LOGIN_PROTECTION_LIMITS.globalLockSeconds),
-      manage_user_ssh_keys_enabled: !isFnosDistribution() && stored?.manage_user_ssh_keys_enabled === true
+      manage_user_ssh_keys_enabled: !isManagedAppDistribution() && stored?.manage_user_ssh_keys_enabled === true
     };
   } catch {
     return defaultSettings();
@@ -531,7 +533,7 @@ function isRequestSecure(req) {
 }
 
 function authRequired(req) {
-  if (isFnosDistribution()) return true;
+  if (isManagedAppDistribution()) return true;
   const settings = readSecuritySettings();
   if (settings.auth_mode === "off" || settings.lan_auth_enabled === false) return false;
   if (settings.auth_mode === "always") return true;
@@ -656,6 +658,8 @@ function localDirectDesktopIntegrationStatus(req = null, scope = "") {
 }
 
 function isDesktopCapabilityRequest(req, scope = "") {
+  if (scope === "xserver" && isAndroidLocalRequest(req) && hasAuthenticatedWebSession(req)
+      && androidX11Available()) return true;
   if (hasDesktopToken(req)) return true;
   const record = desktopBrowserGrantFromRequest(req);
   const requested = String(scope || "").trim().toLowerCase();
@@ -865,11 +869,17 @@ function webSocketOriginAllowed(req) {
   return sameOrigin(req, { websocket: true });
 }
 
+function workspaceConnectSources(): string {
+  // Android's native document saver reads same-origin blob exports through a
+  // bounded message port; it never grants file or remote network access.
+  return `'self' ws: wss:${isAndroidDistribution() ? " blob:" : ""}`;
+}
+
 function secureHeaders(extra = {}) {
   return {
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
-    "Content-Security-Policy": "default-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; script-src 'self'; script-src-attr 'unsafe-inline'; worker-src 'self' blob:; img-src 'self' data: blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+    "Content-Security-Policy": `default-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; script-src 'self'; script-src-attr 'unsafe-inline'; worker-src 'self' blob:; img-src 'self' data: blob:; connect-src ${workspaceConnectSources()}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`,
     ...extra
   };
 }
@@ -953,6 +963,7 @@ module.exports = {
   originRejection,
   webSocketOriginAllowed,
   secureHeaders,
+  workspaceConnectSources,
   securityDiagnostics,
   securitySettingsRevision,
   sessionCookie,

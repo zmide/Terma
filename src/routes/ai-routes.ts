@@ -1,7 +1,8 @@
 import { IncomingMessage, ServerResponse } from "node:http";
-import { publicError } from "../public-error";
+import { publicError, publicErrorBody } from "../public-error";
 import { publicAiSettings, redactAiText, requestAiChat, requestAiChatStream, requestAiModels } from "../services/ai-service";
-import { createMcpManager, normalizeServer, validateMcpArguments } from "../services/mcp-service";
+import { createMcpManager, normalizeServer, reconcileMcpTools, validateMcpArguments } from "../services/mcp-service";
+import { createAiRequestOwners } from "../services/ai-request-owners";
 
 interface AiRouteDependencies {
   readJson(request: IncomingMessage): Promise<any>;
@@ -10,6 +11,7 @@ interface AiRouteDependencies {
   normalizeRuntimeSettings(value: any): any;
   isDesktopRequest(request: IncomingMessage): boolean;
   isDirectLoopbackRequest(request: IncomingMessage): boolean;
+  requestAuthenticationBinding?(request: IncomingMessage): string;
   runtimeSettingsFile: string;
   sendJson(response: ServerResponse, data: unknown, status?: number): void;
 }
@@ -19,8 +21,28 @@ function errorMessage(error: any): string {
 }
 
 function writeStreamEvent(response: ServerResponse, event: string, payload: unknown) {
-  if (response.writableEnded) return;
+  if (response.writableEnded || response.destroyed) return;
   response.write(`event:${event}\ndata:${JSON.stringify(payload)}\n\n`);
+}
+
+const requestOwners = {AI: createAiRequestOwners("AI"), MCP: createAiRequestOwners("MCP")};
+function ownAiRequest(request: IncomingMessage, response: ServerResponse, kind: "AI" | "MCP", binding: string) {
+  const controller = new AbortController();
+  const release = requestOwners[kind].own(binding,
+    request.headers?.[kind === "AI" ? "x-terma-ai-request" : "x-terma-mcp-request"], controller);
+  const abort = () => controller.abort();
+  const close = () => { if (!response.writableEnded) abort(); };
+  request.once("aborted", abort);
+  response.once("close", close);
+  if (request.aborted || response.destroyed) abort();
+  return {
+    signal:controller.signal,
+    dispose() {
+      release();
+      request.removeListener("aborted", abort);
+      response.removeListener("close", close);
+    }
+  };
 }
 
 function requireLocalMcpRequest(request: IncomingMessage, dependencies: AiRouteDependencies) {
@@ -213,6 +235,19 @@ export async function handleAiRoutes(
     dependencies.sendJson(response, {servers:publicAiSettings(settings.ai).mcp_servers || [], calls:mcpManager.calls()});
     return true;
   }
+  if (request.method === "POST" && pathname === "/api/ai/mcp/cancel") {
+    requireLocalMcpRequest(request, dependencies);
+    const data = await dependencies.readJson(request);
+    requestOwners.MCP.cancel(dependencies.requestAuthenticationBinding?.(request) || "", data?.request_id);
+    dependencies.sendJson(response, {ok:true});
+    return true;
+  }
+  if (request.method === "POST" && pathname === "/api/ai/cancel") {
+    const data = await dependencies.readJson(request);
+    requestOwners.AI.cancel(dependencies.requestAuthenticationBinding?.(request) || "", data?.request_id);
+    dependencies.sendJson(response, {ok:true});
+    return true;
+  }
   if ((request.method === "POST" && pathname === "/api/ai/mcp/servers") || (request.method === "PUT" && pathname.startsWith("/api/ai/mcp/servers/"))) {
     requireLocalMcpRequest(request, dependencies);
     const data = await dependencies.readJson(request);
@@ -252,21 +287,29 @@ export async function handleAiRoutes(
     // Discovery is an explicit local setup action and may inspect a server
     // before the user enables it for Agent calls. Keep the saved enabled flag
     // unchanged; only the discovery probe is temporarily allowed to connect.
-    const discovered = await mcpManager.discover({...server, enabled:true});
-    const currentServers = Array.isArray(settings.ai?.mcp_servers) ? settings.ai.mcp_servers : [];
-    const nextServers = currentServers.map((item: any) => String(item?.id) === id
-      ? {...item, tools:discovered.tools.map((tool: any) => ({
-        name:tool.name,
-        description:tool.description || "",
-        inputSchema:tool.inputSchema && typeof tool.inputSchema === "object" && !Array.isArray(tool.inputSchema) ? tool.inputSchema : {},
-        risk:tool.risk || "read",
-        enabled:tool?.enabled !== false,
-        requires_approval:tool?.requires_approval !== false
-      })), tools_updated_at:Date.now()}
-      : item);
-    const ai = saveAiSettings(dependencies, settings, {...settings.ai, mcp_servers:nextServers});
-    const savedServer = publicAiSettings(ai).mcp_servers.find((item: any) => String(item.id) === id);
-    dependencies.sendJson(response, {server:savedServer, tools:savedServer?.tools || discovered.tools});
+    const owner = ownAiRequest(request, response, "MCP", dependencies.requestAuthenticationBinding?.(request) || "");
+    try {
+      const discovered = await mcpManager.discover({...server, enabled:true}, owner.signal);
+      if (owner.signal.aborted) return true;
+      const current = dependencies.readRuntimeSettings(dependencies.runtimeSettingsFile);
+      const currentServers = Array.isArray(current.ai?.mcp_servers) ? current.ai.mcp_servers : [];
+      const currentServer = currentServers.find((item: any) => String(item?.id) === id);
+      if (!currentServer || JSON.stringify(normalizeServer(currentServer)) !== JSON.stringify(normalizeServer(server)) ||
+          currentServer.tools_updated_at !== server.tools_updated_at) {
+        throw publicError("MCP_CONFIG_CHANGED", "MCP 配置已变化，请重新发现工具", {}, 409);
+      }
+      const nextServers = currentServers.map((item: any) => String(item?.id) === id
+        ? {...item, tools:reconcileMcpTools(discovered.tools, Array.isArray(item.tools) ? item.tools : []),
+          tools_updated_at:Date.now()}
+        : item);
+      const ai = saveAiSettings(dependencies, current, {...current.ai, mcp_servers:nextServers});
+      const savedServer = publicAiSettings(ai).mcp_servers.find((item: any) => String(item.id) === id);
+      dependencies.sendJson(response, {server:savedServer, tools:savedServer?.tools || discovered.tools});
+    } catch (error) {
+      if (!owner.signal.aborted) throw error;
+      if (!response.destroyed && !response.writableEnded)
+        dependencies.sendJson(response, publicErrorBody("MCP_CANCELLED", "MCP 请求已取消"), 499);
+    } finally { owner.dispose(); }
     return true;
   }
   if (request.method === "POST" && pathname === "/api/ai/mcp/call") {
@@ -280,18 +323,35 @@ export async function handleAiRoutes(
     if (configuredTool?.enabled === false) throw publicError("MCP_TOOL_DISABLED", "MCP 工具已禁用", {}, 409);
     const validation = validateMcpArguments(configuredTool.inputSchema || {}, data?.arguments || {});
     if (!validation.valid) throw publicError("MCP_ARGUMENTS_INVALID", `MCP 工具参数校验失败：${validation.errors.join("；")}`, {}, 400);
-    dependencies.sendJson(response, await mcpManager.call(server, data?.tool, data?.arguments));
+    const owner = ownAiRequest(request, response, "MCP", dependencies.requestAuthenticationBinding?.(request) || "");
+    try {
+      const result = await mcpManager.call(server, data?.tool, data?.arguments, owner.signal);
+      if (!owner.signal.aborted) dependencies.sendJson(response, result);
+    } catch (error) {
+      if (!owner.signal.aborted) throw error;
+      if (!response.destroyed && !response.writableEnded)
+        dependencies.sendJson(response, publicErrorBody("MCP_CANCELLED", "MCP 请求已取消"), 499);
+    } finally { owner.dispose(); }
     return true;
   }
   if (request.method === "POST" && pathname === "/api/ai/models") {
     const data = await dependencies.readJson(request);
     const current = dependencies.readRuntimeSettings(dependencies.runtimeSettingsFile);
     const settings = requestAiSettings(current, data, dependencies.normalizeRuntimeSettings);
+    const owner = ownAiRequest(request, response, "AI", dependencies.requestAuthenticationBinding?.(request) || "");
     try {
-      dependencies.sendJson(response, {models:await requestAiModels({settings, apiKey:String(settings.api_key || "")})});
+      const models = await requestAiModels({settings, apiKey:String(settings.api_key || ""), signal:owner.signal});
+      if (!owner.signal.aborted) dependencies.sendJson(response, {models});
     } catch (error) {
+      if (owner.signal.aborted) {
+        if (!response.destroyed && !response.writableEnded)
+          dependencies.sendJson(response, publicErrorBody("AI_CANCELLED", "AI 请求已取消"), 499);
+        return true;
+      }
       if ((error as any)?.publicCode) throw error;
       throw publicError("AI_REQUEST_FAILED", "AI 请求失败", {detail:redactAiText(errorMessage(error), 300)}, 502);
+    } finally {
+      owner.dispose();
     }
     return true;
   }
@@ -300,22 +360,24 @@ export async function handleAiRoutes(
     const current = dependencies.readRuntimeSettings(dependencies.runtimeSettingsFile);
     const settings = requestAiSettings(current, data, dependencies.normalizeRuntimeSettings);
     const apiKey = String(settings.api_key || "");
+    const owner = ownAiRequest(request, response, "AI", dependencies.requestAuthenticationBinding?.(request) || "");
     if (data?.stream !== false) {
       response.writeHead(200, {"Content-Type":"text/event-stream; charset=utf-8", "Cache-Control":"no-cache, no-transform", Connection:"keep-alive", "X-Accel-Buffering":"no"});
-      const abortController = new AbortController();
-      request.once("aborted", () => abortController.abort());
       try {
-        const result = await requestAiChatStream({settings, apiKey, message:data?.message, contexts:data?.contexts, history:data?.history, locale:data?.locale, permission:data?.permission, mode:data?.mode, signal:abortController.signal}, (delta, kind) => writeStreamEvent(response, kind === "reasoning" ? "reasoning" : "delta", {delta}));
-        writeStreamEvent(response, "done", {model:result.model, usage:result.usage});
+        const result = await requestAiChatStream({settings, apiKey, message:data?.message, contexts:data?.contexts, history:data?.history, locale:data?.locale, permission:data?.permission, mode:data?.mode, signal:owner.signal}, (delta, kind) => {
+          if (!owner.signal.aborted) writeStreamEvent(response, kind === "reasoning" ? "reasoning" : "delta", {delta});
+        });
+        if (!owner.signal.aborted) writeStreamEvent(response, "done", {model:result.model, usage:result.usage});
       } catch (error) {
-        if (!abortController.signal.aborted) writeStreamEvent(response, "error", {error:errorMessage(error), error_code:String((error as any)?.publicCode || "AI_REQUEST_FAILED")});
+        if (!owner.signal.aborted) writeStreamEvent(response, "error", {error:errorMessage(error), error_code:String((error as any)?.publicCode || "AI_REQUEST_FAILED")});
       } finally {
-        if (!response.writableEnded) response.end();
+        owner.dispose();
+        if (!response.writableEnded && !response.destroyed) response.end();
       }
       return true;
     }
     try {
-      dependencies.sendJson(response, await requestAiChat({
+      const result = await requestAiChat({
         settings,
         apiKey,
         message:data?.message,
@@ -323,11 +385,20 @@ export async function handleAiRoutes(
         history:data?.history,
         locale:data?.locale,
         permission:data?.permission,
-        mode:data?.mode
-      }));
+        mode:data?.mode,
+        signal:owner.signal
+      });
+      if (!owner.signal.aborted) dependencies.sendJson(response, result);
     } catch (error) {
+      if (owner.signal.aborted) {
+        if (!response.destroyed && !response.writableEnded)
+          dependencies.sendJson(response, publicErrorBody("AI_CANCELLED", "AI 请求已取消"), 499);
+        return true;
+      }
       if ((error as any)?.publicCode) throw error;
       throw publicError("AI_REQUEST_FAILED", "AI 请求失败", {detail:redactAiText(errorMessage(error), 300)}, 502);
+    } finally {
+      owner.dispose();
     }
     return true;
   }

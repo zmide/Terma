@@ -42,8 +42,8 @@ export function exchangeWorkspace(upload: ExchangePort['upload']): ExchangePort 
     notify: (...args) => notify(...args), reload: () => sharedServices.termaWorkspaceRefresh.load(),
     unlocked: context => requireConfigEncryptionUnlocked(context),
     async security() {
-      const {encryption_enabled, encryption_ready} = await loadSecuritySettings();
-      return {encryption_enabled: Boolean(encryption_enabled), encryption_ready: Boolean(encryption_ready)};
+      const [security, runtime] = await Promise.all([loadSecuritySettings(), api<{distribution?:string}>('/api/runtime-settings')]);
+      return {encryption_enabled: Boolean(security.encryption_enabled), encryption_ready: Boolean(security.encryption_ready), android:runtime.distribution === 'android'};
     },
     upload, identityLabel: item => localizedIdentityFileLabel(item, { permission: true }),
     clipboard: value => navigator.clipboard.writeText(value),

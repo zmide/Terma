@@ -204,6 +204,7 @@ function sftpEditorViewModel({fileName, sourceLabel, fileLimit, encoding, initia
         automaticLanguage: tr("sftp:editor.automatic_language", {language:"{language}", defaultValue:"自动（{language}）"}),
         wordWrap: tr("sftp:editor.word_wrap", {defaultValue:"自动换行"}),
         search: tr("sftp:editor.search_text"),
+        options: tr("sftp:editor.options"),
         searchPrevious: tr("sftp:editor.search_previous"),
         searchNext: tr("sftp:editor.search_next"),
         toggleReplace: tr("sftp:ace.toggle_replace"),

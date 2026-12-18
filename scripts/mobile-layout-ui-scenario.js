@@ -64,6 +64,21 @@ async function runMobileLayoutUiScenario(browser) {
       });
       await capture(`${width}-${language}-${theme}-header`);
       for (const [key,value] of Object.entries(header)) if(key!=='geometry') check(value,`${width}/${language}/${theme} header ${key}: ${JSON.stringify(header)}`);
+      if(width<760) {
+        const bar = await evaluate(() => {
+          const tabs=document.querySelector('.mobile-tabs').getBoundingClientRect();
+          const content=document.querySelector('.content.mobile-show').getBoundingClientRect();
+          const main=document.querySelector('.left-pane').getBoundingClientRect();
+          const icon=document.querySelector('.mobile-tabs button svg').getBoundingClientRect();
+          const height=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--mobile-tabs-height'));
+          const inset=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--mobile-tabs-inset'))||0;
+          return { tabs:tabs.toJSON(), content:content.toJSON(), main:main.toJSON(), icon:icon.toJSON(), height, inset, viewport:innerHeight };
+        });
+        check(bar.height===52 && Math.abs(bar.tabs.height-bar.height-bar.inset)<0.05 && Math.abs(bar.tabs.bottom-bar.viewport)<0.05,`${width}/${language}/${theme} bottom bar is 52px plus safe area at viewport bottom: ${JSON.stringify(bar)}`);
+        check(Math.abs(bar.content.bottom-(bar.viewport-bar.height-bar.inset))<0.1 && (bar.main.width===0 || Math.abs(bar.main.bottom-bar.content.bottom)<0.1) && bar.content.height>=700,`${width}/${language}/${theme} active content ends above bottom bar without overlap: ${JSON.stringify(bar)}`);
+        check(bar.icon.width===20&&bar.icon.height===20&&bar.icon.top>=bar.tabs.top&&bar.icon.bottom<=bar.tabs.bottom,`${width}/${language}/${theme} bottom bar keeps 20px icons inside its bounds`);
+        check(await evaluate(()=>{const tabs=document.querySelector('.mobile-tabs');return [...tabs.querySelectorAll('button,a')].every(node=>{const box=node.getBoundingClientRect(),point={x:box.left+box.width/2,y:box.top+box.height/2};return box.left>=0&&box.right<=innerWidth&&box.top>=tabs.getBoundingClientRect().top&&box.bottom<=innerHeight&&node.contains(document.elementFromPoint(point.x,point.y));});}),`${width}/${language}/${theme} all bottom bar targets are inside the bar and reachable`);
+      }
       await evaluate(() => {
         window.__mobileLayoutRequests=0;
         window.__mobileLayoutCredentialResult='pending';

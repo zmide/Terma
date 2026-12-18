@@ -127,7 +127,7 @@ const {
 } = require("./sftp-session");
 const { handleBatchCommandUpgrade } = require("./commands");
 const { clearRemoteRecycleItems, copyRemotePaths, createRemoteFile, deleteRemoteRecycleItem, extractRemoteArchive, invalidateRemoteDirectoryCache, readRemotePrincipals, listRemoteDir, listRemoteFileVersions, listRemoteRecycleItems, makeRemoteDir, moveRemotePaths, normalizeRemotePermissionRequest, planRemoteUploads, readRemoteBinaryFile, readRemoteDirectorySize, readRemoteTextFile, renameRemotePath, resolveRemoteDirectory, resolveRemoteUploadTarget, restoreRemoteRecycleItem, setRemotePermissions, writeRemoteFile, streamRemoteFile } = require("./sftp");
-const { clearSftpCache, compressJob, copyJob, crossCopyJob, deletePathsJob, extractJob, listSftpJobs, moveJob, receiveUploadJobContent, sftpCacheInfo, startArchiveDownloadJob, startDownloadJob, startLocalDeliveryJob, startUploadReceiveJob } = require("./sftp-jobs");
+const { cancelSftpJob, clearSftpCache, compressJob, copyJob, crossCopyJob, deletePathsJob, extractJob, listSftpJobs, moveJob, receiveUploadJobContent, sftpCacheInfo, sealDownloadNotificationBatch, startArchiveDownloadJob, startDownloadJob, startLocalDeliveryJob, startUploadReceiveJob } = require("./sftp-jobs");
 const { getExternalEdit, getExternalEditComparison, listExternalEdits, resolveExternalEdit, startExternalEdit, stopExternalEdit, stopExternalEditsForConnection } = require("./sftp-external-edit");
 const { startSyncJob, startSyncPlanningJob } = require("./sftp-sync");
 const {
@@ -330,13 +330,13 @@ function programCacheView() {
   return programCacheManager.view();
 }
 
-function authorizedConnectionForRequest(req, value) {
+function authorizedConnectionForRequest(req, value, quickToken?: string) {
   const connectionId = Number(value);
   if (!Number.isSafeInteger(connectionId) || connectionId === 0) {
     throw new Error("SSH 连接 ID 无效");
   }
   if (connectionId > 0) return getConnection(connectionId);
-  const token = String(req.headers["x-terma-quick-connection"] || "").trim();
+  const token = String(quickToken ?? req.headers["x-terma-quick-connection"] ?? "").trim();
   try {
     const connection = authorizeQuickConnectionId(connectionId, token, requestAuthenticationBinding(req));
     if (connection.auth_type === "key") requireEncryptionUnlocked();
@@ -391,6 +391,7 @@ async function handleApi(req, res, pathname) {
   if (await handleAiRoutes(req, res, pathname, {
     isDesktopRequest,
     isDirectLoopbackRequest,
+    requestAuthenticationBinding,
     normalizeRuntimeSettings,
     readJson,
     readRuntimeSettings,
@@ -597,7 +598,7 @@ async function handleApi(req, res, pathname) {
     readRemoteTextFile, readRuntimeSettings, receiveUploadJobContent, renameRemotePath,
     resolveRemoteDirectory, resolveRemoteUploadTarget, restoreRemoteRecycleItem, runtimeSettingsFile:RUNTIME_SETTINGS_FILE,
     safeUploadName, send, sendJson, setRemotePermissions, sftpSessionStatus, stageSftpPaths,
-    startArchiveDownloadJob, startDownloadJob, startLocalDeliveryJob, startSyncJob,
+    cancelSftpJob, sealDownloadNotificationBatch, startArchiveDownloadJob, startDownloadJob, startLocalDeliveryJob, startSyncJob,
     startSyncPlanningJob, startUploadReceiveJob, stopExternalEditsForConnection, streamRemoteFile,
     updateSftpTextEncoding, writeRemoteFile
   })) return;
@@ -658,6 +659,22 @@ function upgradeHandler(req, socket) {
   try {
     if (!hostAllowed(req) || !webSocketOriginAllowed(req) || !isAuthenticated(req)) return socket.destroy();
     const { pathname } = new URL(req.url, "http://terma.invalid");
+    if (pathname === "/ws/android/local-terminal") return require("./android-local-terminal").handleAndroidLocalTerminalUpgrade(req, socket);
+    if (pathname === "/ws/android/xdmcp") return require("./android-xdmcp").handleAndroidXdmcpUpgrade(req, socket, {
+      profile:getRemoteProfile, connection:getConnection, completed:updateRemoteProfileUsage
+    });
+    if (pathname === "/ws/sftp-connect") return require("./sftp-connect").handleSftpConnectUpgrade(req, socket,
+      (value, quickToken) => authorizedConnectionForRequest(req, value, quickToken));
+    if (pathname === "/ws/forward-start") return require("./forward-start").handleForwardStartUpgrade(req, socket, {
+      authorize:value => authorizedConnectionForRequest(req, value),
+      completed(connection, forwardId) {
+        clearConnectionHealthCache(connection.id);
+        appendSystemLog(forwardId === undefined ? `已启动连接 ${connection.name} 的全部转发` : `已启动转发：${forwardLogLabel(forwardId)}`);
+      },
+      failed(connection, code, forwardId) {
+        appendSystemLog(`启动转发失败：${forwardId === undefined ? connection.name : forwardLogLabel(forwardId)}：${code}`);
+      }
+    });
     if (pathname === "/ws/terminal") {
       const nativeDesktop = isDesktopRequest(req);
       const localDirectAuthorized = !nativeDesktop && localDirectDesktopIntegrationStatus(req, "xserver").authorized;
@@ -672,7 +689,8 @@ function upgradeHandler(req, socket) {
     }
     if (pathname === "/ws/remote-terminal") return handleRemoteTerminalUpgrade(req, socket);
     if (pathname === "/ws/vnc") return handleVncUpgrade(req, socket);
-    if (pathname === "/ws/batch-command") return handleBatchCommandUpgrade(req, socket);
+    if (pathname === "/ws/batch-command") return handleBatchCommandUpgrade(req, socket,
+      value => authorizedConnectionForRequest(req, value));
   } catch {}
   socket.destroy();
 }

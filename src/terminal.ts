@@ -14,6 +14,7 @@ const { filterTerminalSessionOutput, normalizeTerminalSession, persistentSession
 const { consumeQuickTerminalTicket } = require("./quick-terminal");
 const { requireEncryptionUnlocked } = require("./crypto-store");
 const { terminalX11Environment } = require("./x11");
+const { createTerminalAuthentication } = require("./services/terminal-authentication-service");
 
 let pty = null;
 let ptyLoadError = "";
@@ -72,6 +73,7 @@ function terminalClosureReason(language, reason, fallbackChinese, fallbackEnglis
 }
 
 function releaseTerminalSession(session, options: any = {}) {
+  session.authentication?.dispose();
   sessions.delete(session);
   const token = String(session?.reconnectToken || "");
   if (session?.reconnectTimer) clearTimeout(session.reconnectTimer);
@@ -147,7 +149,7 @@ function replayDetachedTerminalOutput(session, socket) {
 
 function detachTerminalSession(session, socket) {
   if (!session || session.socket !== socket || !sessions.has(session)) return;
-  if (session.persistentSession || session.explicitCloseRequested || !TERMINAL_RECONNECT_TOKEN_PATTERN.test(String(session.reconnectToken || "")) || !terminalSessionProcessActive(session)) {
+  if (session.authentication?.waiting || session.persistentSession || session.explicitCloseRequested || !TERMINAL_RECONNECT_TOKEN_PATTERN.test(String(session.reconnectToken || "")) || !terminalSessionProcessActive(session)) {
     closeTerminalSession(session);
     return;
   }
@@ -246,6 +248,15 @@ function bindTerminalSocket(session, socket, connection, cols, rows, language, o
     if (session.socket !== socket) return;
     if (session.explicitCloseRequested) closeTerminalSession(session);
     else detachTerminalSession(session, socket);
+  });
+  // Upgraded HTTP sockets can stay half-open after the peer sends FIN.
+  // Treat that transport loss like close, while preserving the reconnectable
+  // remote process. A WebSocket close frame still closes the process above.
+  socket.on("end", () => {
+    if (session.socket !== socket) return;
+    if (session.explicitCloseRequested) closeTerminalSession(session);
+    else detachTerminalSession(session, socket);
+    socket.destroy();
   });
   socket.on("error", () => {
     if (session.socket !== socket) return;
@@ -539,7 +550,11 @@ function startRemotePty(connection, socket, cols, rows, log, fallback = null, la
     terminalSessionId:String(connection.terminal_session_id || ""),
     outputDecoder: encoding === "utf8" ? null : iconv.getDecoder(encoding)
   };
-  openSshShell(connection, { term: "xterm-256color", cols, rows }).then(({ client, stream, x11Diagnostics }: any) => {
+  session.authentication = createTerminalAuthentication(value => sendTerminalControl(session.socket, value));
+  openSshShell(connection, { term: "xterm-256color", cols, rows,
+    authenticate:challenge => session.authentication.authenticate(challenge),
+    confirmHost:challenge => session.authentication.confirmHost(challenge),
+    signal:session.authentication.signal }).then(({ client, stream, x11Diagnostics }: any) => {
     if (!sessions.has(session)) {
       try { stream.close(); } catch {}
       try { client.end(); } catch {}
@@ -547,6 +562,7 @@ function startRemotePty(connection, socket, cols, rows, log, fallback = null, la
     }
     session.ssh2Client = client;
     session.ssh2Stream = stream;
+    sendTerminalControl(session.socket, {type:"terminal-auth", state:"complete"});
     session.x11Diagnostics = x11Diagnostics || null;
     client.on("error", (error) => sendTerminalOutput(session, `\r\n${terminalSessionText(session, "SSH 连接错误", "SSH connection error")}: ${normalizeSshTransportError(error, connection).message}\r\n`));
     stream.on("data", (chunk) => sendTerminalOutput(session, chunk));
@@ -586,8 +602,11 @@ function startRemotePty(connection, socket, cols, rows, log, fallback = null, la
   }).catch((error) => {
     if (session.terminalClosing || !sessions.has(session)) return;
     session.remotePty = false;
+    if (String(error.code || "").startsWith("SSH_INTERACTIVE_AUTH_")) {
+      sendTerminalControl(session.socket, {type:"terminal-auth", state:"cancelled"});
+    }
     appendSystemLog(`内置 SSH PTY 启动失败：${error.message}`);
-    if (fallback && sessions.has(session)) {
+    if (fallback && !String(error.code || "").startsWith("SSH_INTERACTIVE_AUTH_") && sessions.has(session)) {
       sendTerminalOutput(session, `\r\n${terminalSessionText(session, "内置 SSH PTY 启动失败，已切换普通终端", "The built-in SSH PTY failed to start; switched to a regular terminal")}: ${error.message}\r\n`);
       for (const pending of session.pendingInput.splice(0)) fallback.input.push(pending);
       startPlainTerminal(session, connection, fallback.args, fallback.cwd, log);
@@ -661,6 +680,10 @@ function writeTerminalInput(session, payload) {
   if (text.startsWith("{")) {
     try {
       const message = JSON.parse(text);
+      if (message?.type === "terminal-auth-reply" || message?.type === "terminal-host-trust-reply") {
+        session.authentication?.reply(message);
+        return;
+      }
       if (message?.type === "resize") {
         if (session.ptyProcess) session.ptyProcess.resize(Math.max(2, Number(message.cols) || 80), Math.max(1, Number(message.rows) || 24));
         else if (session.ssh2Stream?.setWindow) session.ssh2Stream.setWindow(Math.max(1, Number(message.rows) || 24), Math.max(2, Number(message.cols) || 80), 0, 0);
@@ -685,6 +708,8 @@ function writeTerminalInput(session, payload) {
       }
     } catch {}
   }
+  // Keystrokes during authentication are never queued as future Shell input.
+  if (session.remotePty && !session.ssh2Stream) return;
   const outgoing = !session.binaryMode && session.terminalEncoding && session.terminalEncoding !== "utf8"
     ? iconv.encode(text, session.terminalEncoding)
     : payload;

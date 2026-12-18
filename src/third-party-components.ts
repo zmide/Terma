@@ -1,3 +1,5 @@
+import { isAndroidDistribution } from "./infrastructure/distribution-policy";
+
 type ThirdPartyComponent = {
   name:string;
   version:string;
@@ -32,7 +34,20 @@ const THIRD_PARTY_COMPONENTS:ThirdPartyComponent[] = [
 
 function listThirdPartyComponents():ThirdPartyComponent[] {
   const desktopOnly = new Set(["Electron", "VcXsrv", "TigerVNC Viewer"]);
-  return THIRD_PARTY_COMPONENTS.filter(item => process.env.TERMA_DISTRIBUTION !== "fnos" || !desktopOnly.has(item.name)).map(item => ({...item}));
+  const android = isAndroidDistribution();
+  const components = THIRD_PARTY_COMPONENTS.filter(item =>
+    (!(process.env.TERMA_DISTRIBUTION === "fnos" || android) || !desktopOnly.has(item.name))
+    && (!android || item.name !== "node-pty"));
+  if (android) components.push(
+    {name:"sshpk", version:"1.18.0", license:"MIT", project_url:"https://github.com/TritonDataCenter/node-sshpk", use:"ssh_sftp_transport"},
+    {name:"Node.js Mobile", version:"24.22.1-0", license:"MIT and bundled notices", project_url:"https://github.com/fogtape/nodejs-mobile", use:"desktop_runtime"},
+    {name:"Miuix", version:"0.5.1", license:"Apache-2.0", project_url:"https://github.com/miuix-kotlin-multiplatform/miuix", use:"interface_components"},
+    {name:"FreeRDP / WinPR", version:"3.34.2", license:"Apache-2.0 and bundled notices", project_url:"https://github.com/FreeRDP/FreeRDP/tree/3.34.2", use:"desktop_runtime"},
+    {name:"Termux:X11", version:"1a7f6db", license:"GPL-3.0 and bundled notices", project_url:"https://github.com/termux/termux-x11/tree/1a7f6db789323674bcc80e989601d304bb490001", use:"desktop_runtime"},
+    {name:"OpenSSL (RDP)", version:"4.0.1", license:"Apache-2.0", project_url:"https://github.com/openssl/openssl/tree/openssl-4.0.1", use:"desktop_runtime"},
+    {name:"AndroidX", version:"Compose 1.8.2 / Activity 1.10.1", license:"Apache-2.0", project_url:"https://android.googlesource.com/platform/frameworks/support", use:"interface_framework"}
+  );
+  return components.map(item => ({...item}));
 }
 
 module.exports = {listThirdPartyComponents};

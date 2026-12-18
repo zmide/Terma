@@ -711,16 +711,17 @@ async function runSettingsUiScenario(window) {
           const root=document.getElementById('view-settings'), panel=root.querySelector('#'+id);
           const visible=[...root.querySelectorAll('.settings-group')].filter(el=>el.checkVisibility()).map(el=>el.id);
           const nav=[...document.querySelectorAll('#explorerTools [aria-current="page"]')].map(el=>el.dataset.explorerSection);
-          const flatNodes=[...panel.querySelectorAll('.settings-grid > section,.ssh-trust-record,.ssh-key-management-toolbar,.ssh-key-management-scope,.ssh-managed-key-row,.ssh-key-public-preview,.runtime-config-summary,.runtime-host-option,.notification-preference-list,.update-card,.update-status,.update-notes,.desktop-runtime-row')].filter(el=>el.checkVisibility());
+          const flatNodes=[...panel.querySelectorAll('.settings-grid > section,.ssh-trust-record,.ssh-key-management-toolbar,.ssh-key-management-scope,.ssh-managed-key-row,.ssh-key-public-preview,.runtime-config-summary,.runtime-host-option,.notification-preference-list,.update-card,.update-status,.update-notes,.desktop-runtime-row,.terminal-ai-settings-actions')].filter(el=>el.checkVisibility());
           const flat=flatNodes.every(el=>{const style=getComputedStyle(el);return style.boxShadow==='none'&&style.backgroundImage==='none'&&parseFloat(style.borderTopLeftRadius||'0')===0});
           const navigation = {section:window.termaSettingsNavigation.section, activeView, activeTabKey, focusedPaneId,
             owner:workspaceFindPaneForTab(activeTabKey)?.id, paneTab:workspaceFindPaneForTab(activeTabKey)?.activeTabKey,
             buttonDisabled:button.disabled, buttonConnected:button.isConnected};
-          return {id,visible,nav,navigation,owned:root.dataset.termaSettingsOwned,legacyButtons:[...panel.querySelectorAll('button')].filter(button=>!button.hasAttribute('data-terma-button')).map(button=>button.textContent),inlineHandlers:root.querySelectorAll('[onclick],[onchange]').length,flat,flatNodes:flatNodes.length,englishHan:${JSON.stringify(language)}==='en-US'?[...panel.querySelectorAll('h2,h3,label,button,.muted')].filter(el=>el.checkVisibility()&&/[\u3400-\u9fff]/.test(el.textContent)).map(el=>el.textContent):[]};
+          return {id,visible,nav,navigation,owned:root.dataset.termaSettingsOwned,legacyButtons:[...panel.querySelectorAll('button')].filter(button=>!button.hasAttribute('data-terma-button')).map(button=>button.textContent),inlineHandlers:root.querySelectorAll('[onclick],[onchange]').length,flat,flatNodes:flatNodes.length,contentOverflow:panel.scrollWidth>panel.clientWidth+1,englishHan:${JSON.stringify(language)}==='en-US'?[...panel.querySelectorAll('h2,h3,label,button,.muted')].filter(el=>el.checkVisibility()&&/[\u3400-\u9fff]/.test(el.textContent)).map(el=>el.textContent):[]};
         })()`);
         assert.deepEqual(state.visible,[id],`${prefix} ${JSON.stringify(state.navigation)}`); assert.deepEqual(state.nav,[id]);
         assert.equal(state.owned,'page'); assert.deepEqual(state.legacyButtons,[]);
         assert.equal(state.inlineHandlers,0); assert.equal(state.flat,true,`${prefix} settings containers stay flat`); assert.deepEqual(state.englishHan,[]);
+        if(section==='ai')assert.equal(state.contentOverflow,false,`${prefix} AI actions stay within their panel`);
         let step = 0;
         while (true) {
           await capture(`${prefix}-${step}`);

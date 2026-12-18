@@ -102,7 +102,7 @@ function renderKeyProperties(scope: SettingsDialogPort, { data, save }: KeyPrope
     return [h("div", {
             "class": "modal-card wide ssh-key-properties-modal"
         }, [h("div", {
-                "class": "ssh-key-public-head"
+                "class": "ssh-key-public-head modal-title-row"
             }, [h("div", {}, [h("span", {
                         "class": "eyebrow"
                     }, [t('properties_eyebrow', 'Key details')]), h("h2", {
@@ -132,7 +132,7 @@ function renderKeyProperties(scope: SettingsDialogPort, { data, save }: KeyPrope
                         showLabel: scope.tr('common:auto.show_password'),
                         hideLabel: scope.tr('common:auto.hide_password')
                     })])]), h("div", {
-                "class": "ssh-key-modal-actions"
+                "class": "ssh-key-modal-actions actions"
             }, [h(TermaButton, {
                     "type": "button", "data-managed-properties-save": "true", "class": "primary", onClick: save
                 }, {

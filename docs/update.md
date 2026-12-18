@@ -2,25 +2,361 @@
 
 ## Next release draft / 下一版草稿
 
+[English](#v1-8-7-english) · [简体中文](#v1-8-7-zh)
+
+<a id="v1-8-7-english"></a>
+### English
+
+> Release notes are being prepared.
+
+#### Other changes
+
+- No release notes are available yet.
+
+<a id="v1-8-7-zh"></a>
+### 简体中文
+
+> 发布说明正在整理。
+
+#### 其他变化
+
+- 暂无发布说明。
+
+## v1.8.6
+
+[English](#v1-8-6-english) · [简体中文](#v1-8-6-zh)
+
+<a id="v1-8-6-english"></a>
+### English
+
+> An Android client is now available with SSH terminals, SFTP and port forwarding, and the host performance panel has an improved display.
+
+#### Important fixes
+
+- Notifications are no longer missed, including SFTP download completion alerts. Downloading multiple files separately now shows one progress notice and one completion summary instead of repeated notices.
+- SSH terminals can reconnect to the same running Shell after a brief connection drop, including when the previous connection ends without a normal close handshake.
+- Recoverable terminals match complete tmux or screen session identities when reconnecting or ending a session, keeping similarly named sessions separate.
+- The welcome page now refreshes when startup restores a saved language, preventing mixed English and Chinese text after a cold start.
+- AI model discovery and replies share the configured total timeout, including retries. Closing the requesting page cancels pending requests and retry delays. Stopping a reply also releases the provider request even when the WebView keeps its connection open.
+- Stopping an Agent task cancels pending MCP requests without retrying the tool. Persistent event-stream replies finish when the matching result arrives, and oversized responses are rejected. Discovering tools preserves disabled tools and unchanged tools' approval choices without overwriting newer connection edits; changed tool definitions require confirmation again.
+- XDMCP connection tests no longer report a service as ready when the server reply is incomplete or malformed.
+
+#### Important additions
+
+- An Android client is now available with SSH terminals, SFTP and port forwarding.
+
+#### Other improvements
+
+- The host performance panel now shows CPU, memory and root filesystem gauges, load, uptime, network and disk totals, and CPU, memory, network and disk I/O trends. Performance panes share a refresh interval of 1, 2, 5, 10 or 30 seconds (1 second by default) and a history window of 1, 2, 4, 8, 12 or 24 hours (2 hours by default); hover over a chart or use the arrow keys to read the values at a point.
+
+#### Changes in this release
+
+- Release v1.8.6: add the Android client and improve host performance ([#95](https://github.com/zmide/Terma/pull/95), @JunXiaoRuo).
+
+**Full Changelog**: [v1.8.5...v1.8.6](https://github.com/zmide/Terma/compare/v1.8.5...v1.8.6)
+
+<a id="v1-8-6-zh"></a>
+### 简体中文
+
+> 现提供 Android 版本客户端，已实现 SSH 终端、SFTP 和端口转发功能，同时优化了主机性能模块显示。
+
+#### 重要修复
+
+- 修复通知漏提醒的问题，包括 SFTP 下载完成后不提醒；分别下载多个文件时统一显示一条进度和完成汇总，不再逐项重复提示。
+- SSH 终端短暂断线后可以接回仍在运行的原 Shell，包括旧连接未正常完成关闭握手的情况。
+- 恢复或终止保活终端时使用完整的 tmux／screen 会话身份，避免操作到名称相似的其他会话。
+- 冷启动恢复已保存的界面语言时同步刷新欢迎页，避免出现中英文混排。
+- AI 模型列表与回复共用设置的总超时，重试也计入时限；关闭发起请求的页面会取消等待中的请求和重试。停止回复时，即使 WebView 保留连接，也会释放供应商请求。
+- 停止 Agent 任务会取消等待中的 MCP 请求，不会重试工具调用。持续事件流收到对应结果后即可结束等待，超大响应会被拒绝。重新发现工具会保留禁用与未变化工具的审批选择，不覆盖刚编辑的连接配置；工具定义变化后需要重新确认。
+- XDMCP 连接测试不再把服务器返回的不完整或错误响应显示为服务就绪。
+
+#### 重要新增
+
+- 现提供 Android 版本客户端，已实现 SSH 终端、SFTP 和端口转发功能。
+
+#### 其他优化
+
+- 优化主机性能模块显示：新增 CPU、内存和根文件系统占用圆环，以及负载、运行时间、网络和磁盘累计量，并提供 CPU、内存、网络和磁盘 I/O 趋势图。所有性能窗格共用 1、2、5、10、30 秒的刷新间隔（默认 1 秒）和 1、2、4、8、12、24 小时的趋势保留时长（默认 2 小时）；可悬停在趋势图上或使用方向键查看对应时间的数值。
+
+#### 本次变更
+
+- 发布 v1.8.6：新增 Android 客户端并优化主机性能（[#95](https://github.com/zmide/Terma/pull/95)，@JunXiaoRuo）。
+
+**完整变更**：[v1.8.5...v1.8.6](https://github.com/zmide/Terma/compare/v1.8.5...v1.8.6)
+
+## v1.8.5
+
+[English](#v1-8-5-english) · [简体中文](#v1-8-5-zh)
+
+<a id="v1-8-5-english"></a>
+### English
+
+> SFTP uploads and deletions no longer report a request error after succeeding while the file list refreshes. Bulk file drops show preparation and queue progress immediately.
+
+#### Important fixes
+
+- SFTP uploads and deletions finish normally when the file list is refreshing at the same time, without a false request error or a stuck progress notification.
+- The startup screen displays the Terma app icon instead of a placeholder letter. Windows source launches also repair their taskbar shortcut so it uses the Terma icon.
+
+#### Other improvements
+
+- Dropping many files into SFTP immediately shows preparation feedback, followed by name checks and queue progress before file transfers begin.
+
+#### Changes in this release
+
+- deps: bump lucide from 1.61.0 to 1.81.0 ([#87](https://github.com/zmide/Terma/pull/87), @dependabot[bot]).
+- deps: bump svg2pdf.js from 2.8.1 to 2.9.0 ([#88](https://github.com/zmide/Terma/pull/88), @dependabot[bot]).
+- deps: bump x11 from 4.3.1 to 4.4.0 ([#89](https://github.com/zmide/Terma/pull/89), @dependabot[bot]).
+- ci: bump softprops/action-gh-release from 3.0.2 to 3.0.4 ([#90](https://github.com/zmide/Terma/pull/90), @dependabot[bot]).
+- Release v1.8.5: fix SFTP operation feedback and startup icons ([#91](https://github.com/zmide/Terma/pull/91), @JunXiaoRuo).
+
+**Full Changelog**: [v1.8.4...v1.8.5](https://github.com/zmide/Terma/compare/v1.8.4...v1.8.5)
+
+<a id="v1-8-5-zh"></a>
+### 简体中文
+
+> SFTP 上传和删除不再因文件列表同时刷新而在实际成功后误报失败。批量拖入文件后立即显示准备状态和排队进度。
+
+#### 重要修复
+
+- SFTP 文件列表同时刷新时，上传和删除仍能正常完成，不再误报请求失败或让进度通知停留在执行中。
+- 启动画面显示 Terma 应用图标，替换原先的占位字母；Windows 源码启动时也会修正任务栏快捷方式，使用 Terma 图标。
+
+#### 其他优化
+
+- 将大量文件拖入 SFTP 后立即显示准备状态，在开始传输前持续显示重名检查和排队进度。
+
+#### 本次变更
+
+- deps: bump lucide from 1.61.0 to 1.81.0（[#87](https://github.com/zmide/Terma/pull/87)，@dependabot[bot]）。
+- deps: bump svg2pdf.js from 2.8.1 to 2.9.0（[#88](https://github.com/zmide/Terma/pull/88)，@dependabot[bot]）。
+- deps: bump x11 from 4.3.1 to 4.4.0（[#89](https://github.com/zmide/Terma/pull/89)，@dependabot[bot]）。
+- ci: bump softprops/action-gh-release from 3.0.2 to 3.0.4（[#90](https://github.com/zmide/Terma/pull/90)，@dependabot[bot]）。
+- 发布 v1.8.5：修复 SFTP 操作反馈与启动图标（[#91](https://github.com/zmide/Terma/pull/91)，@JunXiaoRuo）。
+
+**完整变更**：[v1.8.4...v1.8.5](https://github.com/zmide/Terma/compare/v1.8.4...v1.8.5)
+
+## v1.8.4
+
+[English](#v1-8-4-english) · [简体中文](#v1-8-4-zh)
+
+<a id="v1-8-4-english"></a>
+### English
+
+> Failed forwarding rules can be stopped individually or together without repeated failure alerts. Mobile Terminal and SFTP pages gain a direct switch for the multifunction panel.
+
+#### Important fixes
+
+- A forwarding outage sends one failure notification. Stopping a failed or reconnecting rule cancels further reconnection attempts; recovery allows a later outage to notify again.
+- Restarting restores only forwarding rules that were left enabled. Previously stopped rules stay stopped, and “Stop all forwarding” disappears when there is nothing left to stop.
+- Mobile workspace tab close buttons stay within their tabs without leaving a large hover block or a stale close tooltip.
+- Windows source launches use a consistent Terma application identity and complete taskbar relaunch details.
+
+#### Important additions
+
+- Mobile Terminal and SFTP toolbars provide a button to show or hide the multifunction panel.
+
+#### Other improvements
+
+- The forwarding list supports selecting failed rules and stopping them together. Both the list and sidebar offer “Start all forwards”; manual restore buttons are removed because restart recovery is automatic.
+- SSH and other connection lists no longer offer connection favorites or give previously favorited connections priority.
+- Switching between Terminal and SFTP is the first action in their respective toolbars.
+
+#### Changes in this release
+
+- Release v1.8.4: forwarding recovery and mobile controls ([#86](https://github.com/zmide/Terma/pull/86), @JunXiaoRuo).
+
+**Full Changelog**: [v1.8.3...v1.8.4](https://github.com/zmide/Terma/compare/v1.8.3...v1.8.4)
+
+<a id="v1-8-4-zh"></a>
+### 简体中文
+
+> 失败的转发可以单独或批量停止，不再反复弹出故障通知。移动端终端和 SFTP 页面增加多功能面板开关。
+
+#### 重要修复
+
+- 同一次转发故障只提醒一次。停止失败或重连中的转发会取消后续重连；恢复后再次发生故障时会重新提醒。
+- 重启只恢复之前保持启动的转发，已经停止的规则保持停止；没有可停止的转发时隐藏“停止全部转发”。
+- 移动端标签关闭按钮保持在标签范围内，不再留下大块悬停底色或过期的关闭提示。
+- Windows 源码启动统一 Terma 应用标识并补齐任务栏重新启动信息。
+
+#### 重要新增
+
+- 移动端终端和 SFTP 工具栏可直接开启、关闭多功能面板。
+
+#### 其他优化
+
+- 转发列表支持勾选失败项后批量停止，列表和左侧操作区均提供“启动全部转发”。重启会自动恢复转发，因此移除手动恢复按钮。
+- SSH 和其他连接列表移除连接收藏入口，不再优先排列以前收藏的连接。
+- 终端与 SFTP 的相互切换入口放到各自工具栏第一位。
+
+#### 本次变更
+
+- 发布 v1.8.4：转发恢复与移动端操作优化（[#86](https://github.com/zmide/Terma/pull/86)，@JunXiaoRuo）。
+
+**完整变更**：[v1.8.3...v1.8.4](https://github.com/zmide/Terma/compare/v1.8.3...v1.8.4)
+
+
+## v1.8.3
+
+
+[English](#v1-8-3-english) · [简体中文](#v1-8-3-zh)
+
+<a id="v1-8-3-english"></a>
+### English
+
+> The multifunction panel now shows the tools that apply to the active workspace tab. SFTP tabs gain a remote terminal, and panel tabs focus their content when selected.
+
+#### Important fixes
+
+- The panel no longer keeps showing tools for the previous remote connection after switching to Settings or another unrelated tab. The local Terminal remains available.
+- Clicking a panel tab focuses its content, and terminal tabs place keyboard input in the terminal.
+- Panel and terminal instance list boundaries use a single separator line.
+
+#### Important additions
+
+- SFTP tabs offer a remote Terminal alongside the local Terminal and host performance. The remote session stays with its SFTP tab and closes when that tab is closed.
+
+#### Other improvements
+
+- The panel toggle sits beside Task Center. SSH terminal tabs keep quick commands, SFTP, the local Terminal and host performance in the panel, with the duplicate quick-command toolbar button removed.
+
+#### Changes in this release
+
+- Release v1.8.3: context-aware multifunction panel and single separators ([#84](https://github.com/zmide/Terma/pull/84), @JunXiaoRuo).
+- Fix workflow test artifact downloads by name ([#85](https://github.com/zmide/Terma/pull/85), @JunXiaoRuo).
+
+**Full Changelog**: [v1.8.2...v1.8.3](https://github.com/zmide/Terma/compare/v1.8.2...v1.8.3)
+
+<a id="v1-8-3-zh"></a>
+### 简体中文
+
+> 多功能面板会根据当前工作区标签显示适用工具。SFTP 标签新增远程终端，点击面板标签后可直接操作对应内容。
+
+#### 重要修复
+
+- 切换到设置或其他无关标签时，多功能面板不再继续显示上一远程连接的工具；本机终端始终保留。
+- 点击面板标签后会聚焦对应内容，切换到终端时可直接输入。
+- 多功能面板和终端实例列表的边界统一只显示一条分隔线。
+
+#### 重要新增
+
+- SFTP 标签下可同时使用远程终端、本机终端和主机性能；远程会话跟随所属 SFTP 标签，关闭该标签时一同释放。
+
+#### 其他优化
+
+- 多功能面板入口移到任务中心旁。SSH 终端标签下保留快捷命令、SFTP、本机终端和主机性能，工具栏移除重复的快捷命令按钮。
+
+#### 本次变更
+
+- 发布 v1.8.3：多功能面板上下文与单条分界线（[#84](https://github.com/zmide/Terma/pull/84)，@JunXiaoRuo）。
+- 修复工作流测试附件的按名称回读（[#85](https://github.com/zmide/Terma/pull/85)，@JunXiaoRuo）。
+
+**完整变更**：[v1.8.2...v1.8.3](https://github.com/zmide/Terma/compare/v1.8.2...v1.8.3)
+
+## v1.8.2
+
 [English](#v1-8-2-english) · [简体中文](#v1-8-2-zh)
 
 <a id="v1-8-2-english"></a>
 ### English
 
-> Further session-recovery and remote-desktop acceptance work is planned.
+> A new multifunction panel brings Terminal, SFTP, quick commands and host performance into the workspace, with tools that move between the bottom and right sidebar. File lists scroll continuously, fnOS relays can use changing HTTPS ports, and remote editing, macOS remote desktops and phone dialogs work more reliably.
 
-#### Planned
+#### Important fixes
 
-- Expand real-network session recovery and cross-platform remote-desktop acceptance.
+- Renaming an SFTP item to an existing name now reports a conflict and keeps the existing file or folder. Desktop downloads also protect an existing file if its name is taken before the download finishes.
+- Remote text files can be opened, saved and backed up on minimal systems such as OpenWrt without Base64 or OpenSSL tools. File-size checks also work without a compatible stat command; failed saves keep the draft for retry.
+- macOS XDMCP fixes login-window startup failures and incorrect letter keys by using the active XQuartz display's authorization and keyboard mappings. Startup checks no longer end the session prematurely, and the independent, resizable desktop window is preserved ([#78](https://github.com/zmide/Terma/issues/78)).
+- Linux VNC clipboard sharing selects the desktop belonging to the current connection, avoiding interference between separate VNC sessions on the same host.
+- Batch command logs keep simultaneous runs separate, identify each host's output and preserve text split across received chunks. Completion is reported after the log has been written.
+- Phone dialogs keep confirmation and save buttons reachable when the on-screen keyboard reduces the visible area.
+- Background desktop notifications now respect the system-notification setting.
+
+#### Important additions
+
+- The multifunction panel offers flat tabs for quick commands, Terminal, SFTP and host performance. Drag tools between the bottom and right sidebar, reorder or split them, and save layouts. Right sidebar sections collapse independently, and moving tools keeps their sessions.
+- Desktop Terminal opens PowerShell on Windows or the system shell on Linux/macOS. It detects installed shells and supports multiple sessions, splits and optional Windows administrator startup. The session list can be resized down to icons.
+- Panel SFTP shares the main file manager's actions and follows confirmed directory changes in the active SSH terminal, including macOS. Drag its tab to the main workspace to open a separate file tab while keeping the panel. Linux and macOS host performance starts sampling automatically when visible.
+- SFTP and Local Files use continuous scrolling instead of page buttons. Large directories render the visible rows and load more as you scroll.
+- Browser users can manage scheduled transfers and folder sync for authorized folders on the device running Terma. These tasks use the server or NAS folders, rather than the phone's local files.
+- Forwarding rules and templates support their own group names. The forwarding list can organize rules by these groups and start or stop a group together.
+- fnOS accepts trusted relay domains or IPs without a scheme or port, so changing HTTPS relay ports keep working. Login remains required; existing complete HTTPS entries keep their exact port restriction. Settings → Security shows the active list and allows entries to be removed.
+
+#### Other improvements
+
+- File navigation, search, forwarding rules and logs use tighter spacing. Action areas match the activity bar, buttons wrap to fit, and shared dialogs support dragging and resizing.
+- SFTP shows account names for numeric owner and group IDs when available, and offers remote account choices when changing ownership. Missing SFTP support produces a clearer explanation.
+- Desktop startup prepares and paints its progress window before loading services, and keeps it visible until the main window appears, reducing blank flashes. The start page provides clearer actions, and View connections expands a collapsed connection area.
+- Phone workspace shortcuts use aligned flat icons, and a single workspace no longer needs a group bar. Blocked sign-ins explain the actual origin difference; fnOS settings explain how to keep, clear or reset saved values.
+- FTP directory parsing handles unexpected server fields more reliably, and SVG-to-PDF conversion uses updated content filtering.
+
+#### Changes in this release
+
+- deps: bump ace-builds from 1.44.0 to 1.45.2 ([#70](https://github.com/zmide/Terma/pull/70), @dependabot[bot]).
+- deps: bump electron from 44.7.0 to 45.0.0 ([#71](https://github.com/zmide/Terma/pull/71), @dependabot[bot]).
+- deps: bump lucide from 1.55.0 to 1.61.0 ([#72](https://github.com/zmide/Terma/pull/72), @dependabot[bot]).
+- deps: bump electron-builder from 26.15.3 to 26.18.0 ([#73](https://github.com/zmide/Terma/pull/73), @dependabot[bot]).
+- deps: bump i18next from 26.4.3 to 26.5.5 ([#74](https://github.com/zmide/Terma/pull/74), @dependabot[bot]).
+- ci: bump actions/setup-node from 7.0.0 to 7.1.0 ([#75](https://github.com/zmide/Terma/pull/75), @dependabot[bot]).
+- ci: bump actions/download-artifact from 8.0.1 to 8.0.2 ([#76](https://github.com/zmide/Terma/pull/76), @dependabot[bot]).
+- ci: bump actions/upload-artifact from 7.0.1 to 7.0.2 ([#77](https://github.com/zmide/Terma/pull/77), @dependabot[bot]).
+- 修复迁移后的持续集成与 macOS XDMCP 会话 ([#79](https://github.com/zmide/Terma/pull/79), @JunXiaoRuo).
+- 处理 Actions 附件上传后的索引延迟 ([#80](https://github.com/zmide/Terma/pull/80), @JunXiaoRuo).
+- 修复 macOS XDMCP 启动探测导致的提前退出 ([#81](https://github.com/zmide/Terma/pull/81), @JunXiaoRuo).
+- 统一更新运行时、编辑器、图标及构建依赖 ([#82](https://github.com/zmide/Terma/pull/82), @JunXiaoRuo).
+
+**Full Changelog**: [v1.8.1...v1.8.2](https://github.com/zmide/Terma/compare/v1.8.1...v1.8.2)
 
 <a id="v1-8-2-zh"></a>
 ### 简体中文
 
-> 下一版继续推进会话恢复与远程桌面的实际环境验收。
+> 新增多功能面板，将终端、SFTP、快捷命令和主机性能集中在工作区，工具可以在底部和右侧栏之间移动。文件列表改为连续滚动，飞牛中继支持变化的 HTTPS 端口，同时改善远程编辑、macOS 远程桌面和手机弹窗体验。
 
-#### 计划
+#### 重要修复
 
-- 扩展真实网络下的会话恢复和跨平台远程桌面验收。
+- SFTP 重命名遇到已有名称时提示冲突，保留已有文件和文件夹。桌面下载完成前若目标名称被其他文件占用，也会保护已有文件。
+- OpenWrt 等精简系统无需安装 Base64 或 OpenSSL 工具即可打开、保存远端文本及保存前备份；缺少兼容的 stat 命令时也能检查文件大小，保存失败时保留草稿以便重试。
+- macOS XDMCP 使用当前 XQuartz 显示的授权与键盘映射，修复登录窗口启动失败、字母键输入错误的问题；启动检查不再导致会话提前结束，并保留独立、可调整大小的桌面窗口（[#78](https://github.com/zmide/Terma/issues/78)）。
+- Linux VNC 剪贴板共享使用当前连接对应的桌面，避免同一主机上的多个 VNC 会话相互干扰。
+- 批量命令同时执行时分别保存日志，标明各主机输出，保留分段接收的完整文本；日志写入完成后才报告任务结束。
+- 手机软键盘缩小可见区域时，弹窗中的确认和保存按钮仍可触达。
+- 后台桌面通知遵守系统通知开关设置。
+
+#### 重要新增
+
+- 多功能面板提供快捷命令、终端、SFTP 和主机性能的扁平标签。工具可在底部和右侧栏之间拖动、排序、分屏并保存布局；右侧各区可独立收起，移动工具时保留会话。
+- 桌面端终端默认打开 Windows PowerShell 或 Linux／macOS 系统 Shell，检测本机已安装的 Shell，支持多会话、拆分及可选的 Windows 管理员启动；实例列表可调整宽度并缩到仅显示图标。
+- 面板 SFTP 复用主文件管理器的操作，跟随当前 SSH 终端确认的目录变化，支持 macOS；拖到主工作区可另开文件标签并保留面板。Linux 和 macOS 主机性能在可见时自动采样。
+- SFTP 和本地文件取消翻页按钮，改为连续滚动；大目录只渲染可见行，随滚动加载更多项目。
+- 浏览器可管理 Terma 所在设备授权目录的定时传输和文件夹同步；任务操作服务器或 NAS 目录，不是手机本地文件。
+- 转发规则与模板支持独立分组名，转发列表可按这些分组展示，并统一启动或停止分组。
+- 飞牛可只填写可信中继的域名或 IP，无需协议和端口，自动适配 HTTPS 中继端口变化；仍需登录，已有完整 HTTPS 地址保留精确端口限制。“设置 → 安全”显示实际列表并支持移除授权。
+
+#### 其他优化
+
+- 文件导航、搜索、转发规则和日志界面更加紧凑，操作区与活动栏配色统一，按钮按空间换行；通用弹窗支持拖动和调整大小。
+- SFTP 可为数字形式的所有者和用户组显示对应名称，修改所有者时可选择远端账号；远端缺少 SFTP 支持时给出更清楚的说明。
+- 桌面启动时先准备并绘制进度窗口，再加载服务，主窗口显示后才移除进度窗口，减少空白闪烁；开始使用页面入口更清晰，“查看连接”可展开已收起的连接区。
+- 手机工作区快捷图标扁平对齐，只有一个工作区时隐藏组栏；登录受阻时说明实际来源差异，飞牛设置说明如何保留、清空或重置已有值。
+- FTP 目录解析更好地处理服务器返回的异常字段，SVG 转 PDF 使用更新的内容过滤。
+
+#### 本次变更
+
+- deps: bump ace-builds from 1.44.0 to 1.45.2（[#70](https://github.com/zmide/Terma/pull/70)，@dependabot[bot]）。
+- deps: bump electron from 44.7.0 to 45.0.0（[#71](https://github.com/zmide/Terma/pull/71)，@dependabot[bot]）。
+- deps: bump lucide from 1.55.0 to 1.61.0（[#72](https://github.com/zmide/Terma/pull/72)，@dependabot[bot]）。
+- deps: bump electron-builder from 26.15.3 to 26.18.0（[#73](https://github.com/zmide/Terma/pull/73)，@dependabot[bot]）。
+- deps: bump i18next from 26.4.3 to 26.5.5（[#74](https://github.com/zmide/Terma/pull/74)，@dependabot[bot]）。
+- ci: bump actions/setup-node from 7.0.0 to 7.1.0（[#75](https://github.com/zmide/Terma/pull/75)，@dependabot[bot]）。
+- ci: bump actions/download-artifact from 8.0.1 to 8.0.2（[#76](https://github.com/zmide/Terma/pull/76)，@dependabot[bot]）。
+- ci: bump actions/upload-artifact from 7.0.1 to 7.0.2（[#77](https://github.com/zmide/Terma/pull/77)，@dependabot[bot]）。
+- 修复迁移后的持续集成与 macOS XDMCP 会话（[#79](https://github.com/zmide/Terma/pull/79)，@JunXiaoRuo）。
+- 处理 Actions 附件上传后的索引延迟（[#80](https://github.com/zmide/Terma/pull/80)，@JunXiaoRuo）。
+- 修复 macOS XDMCP 启动探测导致的提前退出（[#81](https://github.com/zmide/Terma/pull/81)，@JunXiaoRuo）。
+- 统一更新运行时、编辑器、图标及构建依赖（[#82](https://github.com/zmide/Terma/pull/82)，@JunXiaoRuo）。
+
+**完整变更**：[v1.8.1...v1.8.2](https://github.com/zmide/Terma/compare/v1.8.1...v1.8.2)
 
 ## v1.8.1
 

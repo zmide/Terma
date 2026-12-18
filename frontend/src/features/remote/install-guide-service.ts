@@ -195,10 +195,12 @@ export function createRemoteInstallGuideService(port: RemoteInstallGuidePort) {
       detail: port.tr('remote:auto.vnc_source_detail', {defaultValue: 'x11vnc 镜像已有桌面，TigerVNC 创建独立桌面。'}),
       extra: port.tr('remote:auto.vnc_source_risk', {defaultValue: '独立 VNC 推荐使用单独的普通用户。'}), risk: true
     };
+    const nativeXdmcp = typeof document !== 'undefined' &&
+      document.documentElement.dataset.termaDistribution === 'android';
     return {
       icon: 'monitor-up', tag: port.tr('remote:auto.local_requirement', {defaultValue: '本机要求'}),
-      title: port.tr('remote:auto.xdmcp_local_xserver_required', {defaultValue: '运行 Terma 的设备必须有可用的本机 X Server'}),
-      detail: port.tr('remote:auto.xdmcp_local_xserver_hint', {defaultValue: 'Linux 常用 Xephyr，macOS 使用 XQuartz，Windows 需要 X Server。'})
+      title: port.tr(nativeXdmcp ? 'remote:auto.android_xdmcp_local_display' : 'remote:auto.xdmcp_local_xserver_required'),
+      detail: port.tr(nativeXdmcp ? 'remote:auto.android_xdmcp_launch_help' : 'remote:auto.xdmcp_local_xserver_hint')
     };
   }
 
@@ -212,7 +214,10 @@ export function createRemoteInstallGuideService(port: RemoteInstallGuidePort) {
         protocol, title: text('setup_title'),
         endpoint: `${profile.name || protocol.toUpperCase()} · ${port.endpoint(profile)}`,
         closeLabel: port.tr('common:actions.close'),
-        service: {title: text('standalone_title'), detail: text('standalone_detail'), tone: protocol === 'xdmcp' ? 'warning' : 'success'},
+        service: {title: text('standalone_title'), detail: protocol === 'xdmcp' && typeof document !== 'undefined' &&
+          document.documentElement.dataset.termaDistribution === 'android'
+          ? port.tr('remote:auto.android_xdmcp_launch_help') : text('standalone_detail'),
+          tone: protocol === 'xdmcp' ? 'warning' : 'success'},
         management: {
           title: port.tr('remote:diagnostics.ssh_management_unlinked'), detail: text('management_link_hint'),
           action: port.tr('remote:diagnostics.new_ssh_management_connection')

@@ -67,6 +67,18 @@
 .terma-settings-dialog .settings-choice-modal > .actions > .terma-button { min-width:0; white-space:normal; overflow-wrap:anywhere; }
 .terma-settings-dialog .ssh-host-trust-head > div { min-width:0; overflow-wrap:anywhere; }
 .terma-settings-dialog .ssh-host-trust-head h2 { padding:0; border:0; }
+.terma-settings-dialog :is(.ssh-key-public-head,.ssh-key-result-head) > div {
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+.terma-settings-dialog .ssh-key-properties-grid strong {
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.terma-settings-dialog .ssh-key-properties-grid :is(.is-open,.is-encrypted) {
+  flex-wrap:wrap;
+  overflow-wrap:normal;
+}
 .terma-settings-dialog .ssh-host-trust-modal > .ssh-host-trust-actions { flex-wrap:wrap; overflow:visible; }
 .terma-settings-dialog .ssh-host-trust-actions > .terma-button { min-width:0; white-space:normal; overflow-wrap:anywhere; }
 .terma-settings-dialog .storage-directory-list > .terma-button {

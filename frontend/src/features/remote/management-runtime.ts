@@ -1,3 +1,4 @@
+import {onPageExit} from '@/shared/page-lifecycle';
 import {sharedServices} from '@/shared/installed-services';
 import {connectionsServices} from '@/features/connections/installed-services';
 import {remoteServices} from '@/features/remote/installed-services';
@@ -227,7 +228,7 @@ export function installRemoteManagement(seedSsh: (draft: RemoteManagementSshDraf
  window.addEventListener('terma:language-changed',()=>{
    if(feature?.port.desktopView()?.querySelector('[data-linux-desktop-owned]'))paintDesktop();
  });
- window.addEventListener('beforeunload',()=>{feature?.tasks.dispose();feature?.protocol.dispose();feature?.desktop.dispose();feature?.admin.clear();});
+ onPageExit(()=>{feature?.tasks.dispose();feature?.protocol.dispose();feature?.desktop.dispose();feature?.admin.clear();});
 }
 
 

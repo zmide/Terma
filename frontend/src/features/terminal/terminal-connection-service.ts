@@ -55,7 +55,7 @@ export function createTerminalConnectionService(port: TerminalConnectionPort) {
   async function preflight(connection: TerminalConnection, key: string, session: TerminalConnectionSession, attempt: number) {
     if (connection.quick_connection) return true;
     try {
-      await port.api('/api/ssh/preflight', {method: 'POST', body: JSON.stringify({connection_id: connection.id})});
+      await port.api('/api/ssh/preflight', {method: 'POST', body: JSON.stringify({connection_id: connection.id, terminal:true})});
       return current(key, session, attempt);
     } catch (cause) {
       if (!current(key, session, attempt)) return false;

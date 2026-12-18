@@ -45,7 +45,7 @@ async function runPanelRealSsh(driver){
       await execute(`window.termaTerminalInputActions.sendTerminalData(window.__panelFixture.realKey,"cd ~\\r");`);
       await wait(`window.__panelFixture.fileState().path===${JSON.stringify(machine.home)}`,1200);
       await execute("const m=window.termaEfficiency.panel.model;m.add('performance','row');m.current().height=360;m.publish()");
-      await wait("document.querySelector('.panel-performance time')&&document.querySelectorAll('[data-panel-process]').length>0",1600);
+      await wait("document.querySelector('.panel-performance-line')&&document.querySelectorAll('[data-panel-process]').length>0",1600);
       await check(machine.name+' samples automatically',"!document.querySelector('[data-panel-performance-toggle]')&&document.querySelector('.panel-performance-metrics').textContent.includes('MB')");
       await shot('real-'+machine.name+'-performance');
       await execute(`const f=window.__panelFixture;await window.termaSftpPage.open(f.realId,${JSON.stringify(machine.home)},true);
@@ -64,7 +64,7 @@ async function runPanelRealSsh(driver){
       await wait("document.querySelector('.panel-remote-terminal .xterm-screen')?.checkVisibility()");
       await check(machine.name+' SFTP remote shell survives context changes',"window.termaTerminalState.terminalSessions.get('panel-remote-'+window.__panelFixture.realSftp)===window.__panelFixture.panelRemote");
       await execute(`const f=window.__panelFixture;const m=window.termaEfficiency.panel.model;m.add('performance');`);
-      await wait("document.querySelector('.panel-performance time')&&document.querySelectorAll('[data-panel-process]').length>0",1600);
+      await wait("document.querySelector('.panel-performance-line')&&document.querySelectorAll('[data-panel-process]').length>0",1600);
       await shot('real-'+machine.name+'-sftp-performance');
       await execute(`closeTabsByKey([window.__panelFixture.realSftp]);`);
       await wait("!window.termaTerminalState.terminalSessions.has('panel-remote-'+window.__panelFixture.realSftp)");

@@ -98,10 +98,14 @@ function filterTerminalSessionOutput(state: any, data: string | Buffer): string 
 }
 
 function tmuxCommand(connection: any, startupCommand: string, name: string): string {
+  const target = posixQuote(`=${name}`);
+  // Pane-target commands need the session separator, even without a window or
+  // pane suffix. A bare "=name" is only an exact target for session commands.
+  const paneTarget = posixQuote(`=${name}:`);
   const replayLines = Math.max(100, Math.min(10000, Math.floor(Number(connection?.terminal_session_replay_lines || 2000) || 2000)));
   const replay = connection?.terminal_session_replay === false || String(connection?.terminal_session_replay || "") === "0"
     ? ""
-    : `if tmux has-session -t ${posixQuote(name)} 2>/dev/null; then terma_history=$(tmux display-message -p -t ${posixQuote(name)} '#{history_size}' 2>/dev/null || printf 0); case "$terma_history" in ''|*[!0-9]*) terma_history=0;; esac; [ "$terma_history" -gt ${replayLines} ] && terma_history=${replayLines}; if [ "$terma_history" -gt 0 ]; then tmux capture-pane -p -J -S "-$terma_history" -E -1 -t ${posixQuote(name)} 2>/dev/null | while IFS= read -r terma_line; do printf '%s\\r\\n' "$terma_line"; done; fi; fi; `;
+    : `if tmux has-session -t ${target} 2>/dev/null; then terma_history=$(tmux display-message -p -t ${paneTarget} '#{history_size}' 2>/dev/null || printf 0); case "$terma_history" in ''|*[!0-9]*) terma_history=0;; esac; [ "$terma_history" -gt ${replayLines} ] && terma_history=${replayLines}; if [ "$terma_history" -gt 0 ]; then tmux capture-pane -p -J -S "-$terma_history" -E -1 -t ${paneTarget} 2>/dev/null | while IFS= read -r terma_line; do printf '%s\\r\\n' "$terma_line"; done; fi; fi; `;
   const base = String(startupCommand || "").trim();
   const create = base
     ? `tmux new-session -d -s ${posixQuote(name)} -- sh -lc ${posixQuote(base)}`
@@ -109,19 +113,27 @@ function tmuxCommand(connection: any, startupCommand: string, name: string): str
   // A tmux status bar reserves a scrolling region and can make xterm's normal
   // scrollback appear empty. Keep the Terma-managed pane as a plain terminal;
   // the application provides its own session controls and wheel scrolling.
-  const configure = `tmux set-option -t ${posixQuote(name)} status off 2>/dev/null || true; tmux set-option -t ${posixQuote(name)} mouse off 2>/dev/null || true; `;
-  const attach = `tmux attach-session -t ${posixQuote(name)}`;
-  return `if tmux has-session -t ${posixQuote(name)} 2>/dev/null; then ${configure}${replay}${attach}; else ${create}; ${configure}${attach}; fi`;
+  const configure = `tmux set-option -t ${paneTarget} status off 2>/dev/null || true; tmux set-option -t ${paneTarget} mouse off 2>/dev/null || true; `;
+  const attach = `tmux attach-session -t ${target}`;
+  return `if tmux has-session -t ${target} 2>/dev/null; then ${configure}${replay}${attach}; else ${create} || exit $?; ${configure}${attach}; fi`;
+}
+
+function screenSessionLookup(name: string): string {
+  // screen's -S and -R accept partial names. Resolve exactly once to the full
+  // PID.name identity so a neighbouring name cannot be attached or terminated.
+  // Duplicate exact names are ambiguous: fail rather than choose a Shell.
+  return `terma_screen_session=$(LC_ALL=C screen -ls 2>/dev/null | awk -v name=${posixQuote(name)} '$1 ~ /^[0-9]+[.]/ && substr($1,index($1,".")+1)==name { found=$1; count++ } END { if (count>1) exit 1; if (count==1) print found }') || exit 1; `;
 }
 
 function screenCommand(connection: any, startupCommand: string, name: string): string {
   const replayLines = Math.max(100, Math.min(10000, Math.floor(Number(connection?.terminal_session_replay_lines || 2000) || 2000)));
   const replay = connection?.terminal_session_replay === false || String(connection?.terminal_session_replay || "") === "0"
     ? ""
-    : `terma_screen_dump=$(mktemp "\${TMPDIR:-/tmp}/terma-screen.XXXXXX") || exit 1; screen -S ${posixQuote(name)} -X hardcopy -h "$terma_screen_dump" 2>/dev/null || true; if [ -s "$terma_screen_dump" ]; then while IFS= read -r terma_line || [ -n "$terma_line" ]; do printf '%s\\r\\n' "$terma_line"; done < "$terma_screen_dump"; fi; rm -f "$terma_screen_dump"; `;
+    : `terma_screen_dump=$(mktemp "\${TMPDIR:-/tmp}/terma-screen.XXXXXX") || exit 1; screen -S "$terma_screen_session" -X hardcopy -h "$terma_screen_dump" 2>/dev/null || true; if [ -s "$terma_screen_dump" ]; then while IFS= read -r terma_line || [ -n "$terma_line" ]; do printf '%s\\r\\n' "$terma_line"; done < "$terma_screen_dump"; fi; rm -f "$terma_screen_dump"; `;
   const base = String(startupCommand || "").trim() || `exec "${"${SHELL:-/bin/sh}"}" -il`;
-  const sessionCheck = `screen -ls 2>/dev/null | grep -Fq ${posixQuote(`.${name}`)}`;
-  return `if ${sessionCheck}; then ${replay}screen -xRR ${posixQuote(name)}; else screen -h ${replayLines} -dmS ${posixQuote(name)} sh -lc ${posixQuote(base)}; screen -xRR ${posixQuote(name)}; fi`;
+  const lookup = screenSessionLookup(name);
+  const attach = `screen -x "$terma_screen_session"`;
+  return `${lookup}if [ -n "$terma_screen_session" ]; then ${replay}${attach}; else screen -h ${replayLines} -dmS ${posixQuote(name)} sh -lc ${posixQuote(base)} || exit $?; ${lookup}[ -n "$terma_screen_session" ] || exit 1; ${attach}; fi`;
 }
 
 function buildTerminalSessionCommand(connection: any, startupCommand = ""): string {
@@ -142,9 +154,11 @@ function terminalSessionTerminateCommand(value: any = {}) {
     terminal_session_id: value?.terminal_session_id
   });
   const name = terminalSessionName(config.terminal_session_id);
-  if (config.terminal_session_backend === "screen") return `screen -S ${posixQuote(name)} -X quit`;
-  if (config.terminal_session_backend === "tmux") return `tmux kill-session -t ${posixQuote(name)} 2>/dev/null || true`;
-  return `if command -v tmux >/dev/null 2>&1; then tmux kill-session -t ${posixQuote(name)} 2>/dev/null || true; fi; if command -v screen >/dev/null 2>&1; then screen -S ${posixQuote(name)} -X quit 2>/dev/null || true; fi`;
+  const screen = `${screenSessionLookup(name)}if [ -n "$terma_screen_session" ]; then screen -S "$terma_screen_session" -X quit; fi`;
+  const tmux = `tmux kill-session -t ${posixQuote(`=${name}`)} 2>/dev/null || true`;
+  if (config.terminal_session_backend === "screen") return screen;
+  if (config.terminal_session_backend === "tmux") return tmux;
+  return `if command -v tmux >/dev/null 2>&1; then ${tmux}; fi; if command -v screen >/dev/null 2>&1; then ${screen}; fi`;
 }
 
 module.exports = {

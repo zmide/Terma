@@ -1,0 +1,10 @@
+<resources>
+    <style name="Theme.Terma" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">@color/terma_primary</item>
+        <item name="android:navigationBarColor">@color/terma_background</item>
+        <item name="android:statusBarColor">@color/terma_background</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowActionModeOverlay">true</item>
+    </style>
+</resources>

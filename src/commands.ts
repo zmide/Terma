@@ -7,6 +7,7 @@ const { getConnection } = require("./db");
 const { effectiveExtraArgs, securePrivateKeyPermissions } = require("./ssh");
 const { appendBatchCommandLog, appendSystemLog, createBatchCommandLog, flushBatchCommandLog } = require("./logs");
 const { createBatchLogStream } = require("./services/batch-log-service");
+const { createBatchAuthentication } = require("./services/batch-authentication-service");
 const { notifyEvent } = require("./notifications");
 const { publicError, publicErrorDetails } = require("./public-error");
 const { shouldUseBuiltinSsh, spawnPasswordCommand } = require("./ssh2-client");
@@ -92,6 +93,7 @@ function buildCommandArgs(connection) {
 }
 
 function sendJson(socket, data) {
+  if (socket.writableLength > 1024 * 1024) return socket.destroy();
   sendWebSocketFrame(socket, JSON.stringify(data));
 }
 
@@ -138,17 +140,21 @@ function buildRemoteScript(command) {
   ].join("\n");
 }
 
-async function runBatchCommandStream(socket, payload, activeChildren) {
-  payload = payload && typeof payload === "object" ? payload : {};
-  const ids = [...new Set((payload.ids || []).map(Number).filter(Boolean))];
-  const command = String(payload.command || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+async function runBatchCommandStream(socket, payload, activeChildren, authentication, isOpen, authorize) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)
+    || !Array.isArray(payload.ids) || payload.ids.length > 256
+    || payload.ids.some(id => !Number.isSafeInteger(id) || id <= 0)
+    || typeof payload.command !== "string" || payload.command.includes("\0"))
+    throw publicError("BATCH_WEBSOCKET_INVALID", "批量命令数据无效");
+  const ids = [...new Set(payload.ids)];
+  const command = payload.command.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
   if (!ids.length) throw publicError("BATCH_TARGETS_REQUIRED", "请选择 SSH 连接");
   if (!command.trim()) throw publicError("BATCH_COMMAND_REQUIRED", "请输入要执行的命令");
   const requestedTimeoutMs = Number(payload.timeout_ms);
   const timeoutMs = Number.isFinite(requestedTimeoutMs)
     ? Math.max(5000, Math.min(requestedTimeoutMs, 10 * 60 * 1000))
     : 60000;
-  const rows = ids.map((id) => getConnection(id));
+  const rows = ids.map((id) => authorize(id));
   const missingIndex = rows.findIndex((connection) => !connection);
   if (missingIndex >= 0) throw publicError("BATCH_CONNECTION_NOT_FOUND", `SSH 连接不存在：${ids[missingIndex]}`, {id:ids[missingIndex]});
   const log = createBatchCommandLog(command, rows.length);
@@ -159,22 +165,25 @@ async function runBatchCommandStream(socket, payload, activeChildren) {
   let next = 0;
 
   async function worker() {
-    while (next < rows.length && !socket.destroyed) {
+    while (next < rows.length && isOpen()) {
       const connection = rows[next++];
       const started = Date.now();
       sendJson(socket, { type: "start", id: connection.id, name: connection.name, command });
       const logStream = createBatchLogStream(connection, text => appendBatchCommandLog(log.fullPath, text));
       logStream.start();
-      await new Promise((resolve) => {
-        const child = shouldUseBuiltinSsh(connection)
-          ? spawnPasswordCommand(connection, "sh -s")
-          : spawn(SSH_BIN, buildCommandArgs(connection), { stdio: ["pipe", "pipe", "pipe"] });
-        activeChildren.add(child);
+      let lease;
+      try {
+        const builtin = shouldUseBuiltinSsh(connection);
+        if (builtin) lease = await authentication.acquire(connection.id);
+        if (!isOpen()) {lease?.release(); break;}
+        await new Promise((resolve) => {
+        let child, timer;
         let settled = false;
         const finish = (exitCode, error = null) => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
+          lease?.release();
           activeChildren.delete(child);
           const success = exitCode === 0;
           if (success) ok++;
@@ -192,10 +201,20 @@ async function runBatchCommandStream(socket, payload, activeChildren) {
           });
           resolve(null);
         };
-        const timer = setTimeout(() => {
-          try { child.kill("SIGKILL"); } catch {}
+        const startTimer = () => {timer = setTimeout(() => {
           finish(null, publicError("BATCH_COMMAND_TIMEOUT", "命令执行超时"));
-        }, timeoutMs);
+          try { child.kill("SIGKILL"); } catch {}
+        }, timeoutMs);};
+        try {
+          child = builtin
+            ? spawnPasswordCommand(connection, "sh -s", lease.options)
+            : spawn(SSH_BIN, buildCommandArgs(connection), { stdio: ["pipe", "pipe", "pipe"] });
+        } catch (error) {finish(null, error); return;}
+        activeChildren.add(child);
+        // OTP and host confirmation have their own bounded wait. The user's
+        // command timeout starts only once its SSH execution channel is ready.
+        if (builtin) child.once("spawn", () => {lease.release(); startTimer();});
+        else startTimer();
         child.stdout?.on("data", (chunk) => {
           if (settled) return;
           const text = logStream.data("stdout", chunk);
@@ -211,12 +230,17 @@ async function runBatchCommandStream(socket, payload, activeChildren) {
         try {
           child.stdin.end(buildRemoteScript(command));
         } catch {}
-      });
+        });
+      } catch (error) {
+        lease?.release();
+        if (!isOpen()) break;
+        throw error;
+      }
     }
   }
 
   await Promise.all(Array.from({ length: Math.min(4, rows.length) }, worker));
-  if (socket.destroyed) {
+  if (!isOpen()) {
     appendBatchCommandLog(log.fullPath, "\n# 批量执行已停止或执行通道已断开\n");
     await flushBatchCommandLog(log.fullPath);
     appendSystemLog(`批量命令已停止：${log.label}`);
@@ -235,9 +259,27 @@ async function runBatchCommandStream(socket, payload, activeChildren) {
   }, { cooldown_ms: 0 });
 }
 
-function handleBatchCommandUpgrade(req, socket) {
+let batchOwners = 0;
+function handleBatchCommandUpgrade(req, socket, authorize = id => getConnection(id)) {
+  if (batchOwners >= 32) return socket.destroy();
   let upgraded = false;
   const activeChildren: Set<any> = new Set();
+  let disposed = false, initialTimeout;
+  const authentication = createBatchAuthentication(value => sendJson(socket, value));
+  const isOpen = () => !disposed && !socket.destroyed && !socket.writableEnded;
+  function dispose() {
+    if (disposed) return;
+    disposed = true;
+    if (upgraded) batchOwners--;
+    clearTimeout(initialTimeout);
+    authentication.dispose();
+    for (const child of activeChildren) {
+      try { child.kill("SIGKILL"); } catch {}
+    }
+  }
+  socket.on("close", dispose);
+  socket.on("end", () => {dispose(); socket.destroy();});
+  socket.on("error", dispose);
   try {
     const key = validateWebSocketUpgrade(req);
     const accept = websocketAccept(key);
@@ -250,6 +292,10 @@ function handleBatchCommandUpgrade(req, socket) {
       ""
     ].join("\r\n"));
     upgraded = true;
+    batchOwners++;
+    socket.setNoDelay(true);
+    initialTimeout = setTimeout(() => {dispose(); closeWebSocket(socket, 1008);}, 10_000);
+    initialTimeout.unref?.();
     sendJson(socket, { type: "ready" });
 
     const parser = new WebSocketFrameParser({ maxFrameSize: 256 * 1024, maxMessageSize: 256 * 1024 });
@@ -257,21 +303,31 @@ function handleBatchCommandUpgrade(req, socket) {
     socket.on("data", (chunk) => {
       try {
         parser.push(chunk, (opcode, data) => {
-          if (opcode === 8) return closeWebSocket(socket);
+          if (!isOpen()) return;
+          if (opcode === 8) {dispose(); return closeWebSocket(socket);}
           if (opcode === 9) return sendWebSocketFrame(socket, data, 10);
-          if ((opcode === 1 || opcode === 2) && !started) {
+          if (opcode === 10) return;
+          if (opcode !== 1) throw new Error("Invalid batch message");
+          const message = JSON.parse(data.toString("utf8"));
+          if (!message || typeof message !== "object" || Array.isArray(message)) throw new Error("Invalid message");
+          if (!started) {
             started = true;
-            runBatchCommandStream(socket, JSON.parse(data.toString("utf8")), activeChildren)
+            clearTimeout(initialTimeout);
+            runBatchCommandStream(socket, message, activeChildren, authentication, isOpen, authorize)
               .catch((error) => sendJson(socket, {type:"error", ...batchCommandErrorPayload(error)}))
-              .finally(() => closeWebSocket(socket));
-          }
+              .finally(() => {dispose(); closeWebSocket(socket);});
+          } else if (data.length <= 65536 && (message.type === "terminal-auth-reply"
+            || message.type === "terminal-host-trust-reply")) authentication.reply(message);
+          else throw new Error("Invalid authentication reply");
         });
       } catch (error) {
-        sendJson(socket, {type:"error", ...batchCommandErrorPayload(publicError("BATCH_WEBSOCKET_INVALID", error?.message || "WebSocket 数据无效"))});
+        sendJson(socket, {type:"error", ...batchCommandErrorPayload(publicError("BATCH_WEBSOCKET_INVALID", "批量命令数据无效"))});
+        dispose();
         closeWebSocket(socket, 1009, "WebSocket 数据无效");
       }
     });
   } catch (error) {
+    dispose();
     appendSystemLog(`批量命令 WebSocket 启动失败：${error.message}`);
     try {
       if (upgraded) {
@@ -283,11 +339,6 @@ function handleBatchCommandUpgrade(req, socket) {
       }
     } catch {}
   }
-  socket.on("close", () => {
-    for (const child of activeChildren) {
-      try { child.kill("SIGKILL"); } catch {}
-    }
-  });
 }
 
 module.exports = {

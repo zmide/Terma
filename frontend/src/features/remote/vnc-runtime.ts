@@ -1,3 +1,4 @@
+import {onPageExit} from '@/shared/page-lifecycle';
 import {remoteServices} from '@/features/remote/installed-services';
 import {efficiencyServices} from '@/features/efficiency/installed-services';
 import {sharedServices} from '@/shared/installed-services';
@@ -224,7 +225,7 @@ export function installVncRuntime(){
    syncImagesAfterFocus: () => feature?.polling.afterFocus(),
    close:key=>feature?.session.close(key),confirm:async(message,title,accept)=>await current().question.ask({title,message,choices:[{value:'yes',label:accept},{value:'',label:()=>current().port.tr('common:actions.cancel')}]})==='yes'};
  window.addEventListener('terma:language-changed',()=>{feature?.session.refreshLabels();feature?.windows.refreshLabels();queueMicrotask(()=>feature?.fullscreen.refreshLabels());});
- window.addEventListener('beforeunload',()=>{feature?.session.dispose();feature?.clipboard.dispose();feature?.fullscreen.dispose();feature?.windows.dispose();feature?.management.dispose();});
+ onPageExit(()=>{feature?.session.dispose();feature?.clipboard.dispose();feature?.fullscreen.dispose();feature?.windows.dispose();feature?.management.dispose();});
 }
 
 

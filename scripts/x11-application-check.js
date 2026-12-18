@@ -150,15 +150,14 @@ async function main() {
   assert.match(utilityFrontend, /terminalServices\.termaTerminalActionMenu\?\.open/, "旧动作菜单入口应委托给 Vue 菜单");
   assert.match(terminalMenuFrontend, /desktopPath/, "Vue 动作菜单应保留桌面父级子菜单");
   assert.match(terminalMenuFrontend, /mobilePath/, "Vue 动作菜单应保留窄屏返回路径");
-  assert.match(ssh2Source, /openBuiltinX11Channel/);
-  assert.match(ssh2Source, /rewriteX11Authorization/);
+  assert.match(ssh2Source, /attachBuiltinX11Forwarding/);
   assert.match(ssh2Source, /probeBuiltinX11Session/);
   assert.match(ssh2Source, /shouldFallbackFromX11\(diagnostics\)[\s\S]*x11Options = null;/, "X11 探测失败后主终端必须移除 X11 请求");
   assert.match(ssh2Source, /远端没有分配 DISPLAY/);
   assert.match(terminalSource, /\[X11\] 转发已建立/);
   assert.match(terminalSource, /\[X11\] 转发未建立/);
   assert.match(terminalSource, /本次已自动降级为普通 SSH 终端/, "X11 降级必须向用户说明普通命令行仍可使用");
-  assert.match(remoteProfileForm, /tr\('xdmcp_local_xserver_hint'/);
+  assert.match(remoteProfileForm, /tr\(android \? 'android_xdmcp_launch_help' : 'xdmcp_local_xserver_hint'/);
   assert.match(require('../public/locales/zh-CN/remote.json').auto.xdmcp_local_xserver_hint, /XDMCP 不依赖 SSH X11 转发/);
   assert.match(remoteFrontend, /renderSshX11ForwardingPanel/);
   assert.match(desktopProbe, /read\(id,'linux-desktop'\),read\(id,'x11-forwarding'\)/);

@@ -44,6 +44,13 @@ export function reconnectTerminal(id:number,key=`terminal-${id}-1`) {
   void connectTerminal(connection as TerminalConnection,key);
   terminalServices.termaTerminalSurface!.focus(key);
 }
+export function resumeDisconnectedTerminals() {
+  const core=terminalServices.termaTerminalSessionCore;
+  if(!core)return;
+  for(const [key,session] of terminalSessions) {
+    core.resumeAutoReconnect(session.connection,key,session);
+  }
+}
 export function resumeQuickTerminalWithTicket(key:string,connection:TerminalAuthenticationConnection,token:string) {
   const session=terminalSessions.get(key);
   if(!session){

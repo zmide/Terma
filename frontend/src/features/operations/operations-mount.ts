@@ -5,6 +5,7 @@ import {installLogMaintenance} from '../logs/LogMaintenanceViews';
 import {installLogReader} from '../logs/LogReaderViews';
 import {installLogList} from '../logs/LogListViews';
 import {installBatchViews} from '../batch/batch-mount';
+import type {BatchPort} from '../batch/batch-model';
 import {installRemoteProfileRuntime} from '../remote/profile-runtime';
 import {installRemoteClientRuntime} from '../remote/client-runtime';
 import {installRemoteDesktopRuntime} from '../remote/remote-desktop-runtime';
@@ -19,4 +20,4 @@ import {installEfficiency} from '../efficiency/efficiency-runtime';
 import {installSnippets} from '../snippets/snippet-runtime';
 import {installForwardWorkspace} from '../forwards/forward-workspace';
 import {batchWorkspacePort,logListWorkspacePort,logReaderWorkspacePort,logMaintenanceWorkspacePort,forwardWorkspacePort,renderBatchExplorer,openBatchCommand,renderLogs} from './workspace-operations-host';
-export function installOperations(registry: EventRegistry,...remoteManagement: Parameters<typeof installRemoteManagement>){installForwardWorkspace(forwardWorkspacePort);installRemoteProfileRuntime();installRemoteClientRuntime();installRemoteDesktopRuntime();installRemoteList();installRemoteManagement(...remoteManagement);installVncRuntime();installRemoteTransport();installX11();installSnippets();installEfficiency(registry);installSessionEfficiency();installAssistant();installAssistantActions(registry);installBatchViews(batchWorkspacePort,{ open:openBatchCommand, renderExplorer:renderBatchExplorer });installLogList(logListWorkspacePort,renderLogs);installLogReader(logReaderWorkspacePort);installLogMaintenance(logMaintenanceWorkspacePort);installNamedWorkspaceViews();}
+export function installOperations(registry: EventRegistry,confirmHost:NonNullable<BatchPort['confirmHost']>,...remoteManagement: Parameters<typeof installRemoteManagement>){installForwardWorkspace({...forwardWorkspacePort,confirmHost});installRemoteProfileRuntime();installRemoteClientRuntime(confirmHost);installRemoteDesktopRuntime();installRemoteList();installRemoteManagement(...remoteManagement);installVncRuntime();installRemoteTransport();installX11();installSnippets();installEfficiency(registry);installSessionEfficiency();installAssistant();installAssistantActions(registry);installBatchViews({...batchWorkspacePort,confirmHost},{ open:openBatchCommand, renderExplorer:renderBatchExplorer });installLogList(logListWorkspacePort,renderLogs);installLogReader(logReaderWorkspacePort);installLogMaintenance(logMaintenanceWorkspacePort);installNamedWorkspaceViews();}

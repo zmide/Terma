@@ -11,7 +11,7 @@ interface SshRouteDependencies {
   listTrustedHostsPage(options: {page: number; page_size: number; query?: string}): unknown;
   removeTrustedHost(id: unknown): unknown;
   acceptHostTrust(token: unknown, mode: unknown): unknown;
-  ensureConnectionHostTrusted(connection: unknown): Promise<unknown>;
+  ensureConnectionHostTrusted(connection: unknown, options?: {terminal?: boolean}): Promise<unknown>;
   listIdentityFiles(): unknown;
   identityPermissionStatus(path: string): unknown;
   repairIdentityFile(path: string): unknown;
@@ -72,7 +72,7 @@ export async function handleSshRoutes(
     const data = await dependencies.readJson(request);
     const connection = data.connection_id ? dependencies.getConnection(Number(data.connection_id)) : data.connection;
     if (!connection) throw new Error("缺少 SSH 连接配置");
-    dependencies.sendJson(response, await dependencies.ensureConnectionHostTrusted(connection));
+    dependencies.sendJson(response, await dependencies.ensureConnectionHostTrusted(connection, {terminal:data.terminal === true}));
     return true;
   }
 

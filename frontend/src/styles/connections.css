@@ -98,6 +98,8 @@
 .startup-counts .startup-status-button.bad strong {color:inherit;}
 .terma-connections-root .grid>div {min-width:0;}
 .terma-connections-root .remote-profile-editor.panel {box-shadow:none;}
+.terma-connections-root .remote-profile-editor fieldset {min-width:0;border:0;padding:0;}
+.terma-connections-root .remote-profile-editor legend {padding:0;margin-bottom:10px;font-weight:600;}
 .serial-device-controls > .field-dropdown {flex:1 1 12rem;}
 .serial-device-controls > .field-dropdown > input {width:100%;min-width:0;}
 .terma-connections-root .remote-profile-editor input[type="range"] {appearance:auto;background:transparent;border:0;box-shadow:none;min-height:24px;padding:0;}

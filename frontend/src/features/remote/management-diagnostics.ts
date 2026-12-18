@@ -26,6 +26,13 @@ interface XdmcpDiagnosticDetails extends XdmcpManagementDiagnostics {
 }
 interface XdmcpAction { action: string; label: string; icon: string; danger?: boolean }
 
+export function xdmcpSessionBlocked(diagnostics: {
+  session_conflict?: unknown; root_plasma_risk?: unknown; session_needs_repair?: unknown;
+} = {}) {
+  return diagnostics.session_conflict === true || diagnostics.root_plasma_risk === true ||
+    diagnostics.session_needs_repair === true;
+}
+
 export function vncServerReady(diagnostics: VncManagementDiagnostics = {}) {
   const selection = diagnostics?.server_session_selection || {};
   const selectedComponent = diagnostics?.selected_component || selection.component_state || null;

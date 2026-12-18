@@ -45,7 +45,35 @@ export function createExchangeService(port:ExchangePort,scope:ExchangeScope,pain
   exportConfig(){return run(async()=>{const r=await request<{config:string}>(port.api,'/api/export/config',{method:'POST',body:JSON.stringify({ids:[]})});if(alive()){state.exportText=r.config;notify('settings:import.config_generated');}});},
   copy(){return run(async()=>{await port.clipboard(state.exportText);notify('settings:import.copied');});},
   exportSelection(){return run(async()=>{const selection={...state.selection};if(!hasSelection(selection))fail('settings:auto.config_selection_choose');if(selection.passwords&&(await question('settings:auto.config_selection_password_title','settings:auto.config_selection_password_warning','settings:auto.config_selection_export')!=='yes'||!alive()))return;if(!alive())return;const data=await request<unknown>(port.api,'/api/config-selection/export',{method:'POST',body:JSON.stringify({selection})});if(alive()){save(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}),`terma-config-${Date.now()}.terma-config.json`);notify(selection.passwords?'settings:auto.config_selection_exported_with_passwords':'settings:auto.config_selection_exported');}});},
-  importSelection(){return run(async()=>{if(!unlocked('settings:auto.config_selection_import_context'))return;const file=state.selectionFile;if(!file)fail('settings:auto.config_selection_file');let payload:{selection?:Selection};try{payload=JSON.parse(await file!.text()) as typeof payload;}catch{fail('settings:auto.config_selection_invalid');}if(!payload!||!hasSelection(payload!.selection||{}))fail('settings:auto.config_selection_invalid');if(!alive())return;const answer=await ask({title:()=>t('settings:auto.config_selection_import_title'),message:()=>t('settings:auto.config_selection_import_confirm')+(payload!.selection?.passwords?'\n\n'+t('settings:auto.config_selection_import_password_warning'):''),choices:[{value:'yes',label:()=>t('settings:auto.config_selection_import'),danger:true},{value:'',label:()=>t('common:actions.cancel')}]});if(answer!=='yes'||!alive()||!unlocked('settings:auto.config_selection_import_context'))return;const r=await request<Record<string,number>>(port.api,'/api/config-selection/import',{method:'POST',body:JSON.stringify(payload!)});await port.reload();if(!alive())return;if(state.selectionFile===file){state.selectionFile=null;state.fileVersion++;}notify('settings:auto.config_selection_imported',{connections:r.connections||0,remote_profiles:r.remote_profiles||0,forwards:r.forwards||0,snippets:r.command_snippets||0,skipped:r.skipped_forwards||0},r.skipped_forwards?'info':'success');});},
+  importSelection(){return run(async()=>{
+   if(!unlocked('settings:auto.config_selection_import_context'))return;
+   const file=state.selectionFile;
+   if(!file)fail('settings:auto.config_selection_file');
+   let payload:{selection?:Selection};
+   try{payload=JSON.parse(await file!.text()) as typeof payload;}
+   catch{fail('settings:auto.config_selection_invalid');}
+   if(!payload!||!hasSelection(payload!.selection||{}))fail('settings:auto.config_selection_invalid');
+   if(!alive())return;
+   const answer=await ask({
+    title:()=>t('settings:auto.config_selection_import_title'),
+    message:()=>t('settings:auto.config_selection_import_confirm')+
+     (payload!.selection?.passwords?'\n\n'+t('settings:auto.config_selection_import_password_warning'):''),
+    choices:[{value:'yes',label:()=>t('settings:auto.config_selection_import'),danger:true},
+     {value:'',label:()=>t('common:actions.cancel')}]
+   });
+   if(answer!=='yes'||!alive()||!unlocked('settings:auto.config_selection_import_context'))return;
+   const r=await request<Record<string,number>>(port.api,'/api/config-selection/import',{
+    method:'POST',body:JSON.stringify(payload!)
+   });
+   await port.reload();
+   if(!alive())return;
+   if(state.selectionFile===file){state.selectionFile=null;state.fileVersion++;}
+   notify('settings:auto.config_selection_imported',{
+    connections:r.connections||0,remote_profiles:r.remote_profiles||0,
+    forwards:r.forwards||0,snippets:r.command_snippets||0,
+    skipped:r.skipped_forwards?t('settings:auto.config_selection_skipped',{count:r.skipped_forwards}):''
+   },r.skipped_forwards?'info':'success');
+  });},
   database(){return run(async()=>{const answer=await ask({title:()=>t('settings:import.database_backup_title'),message:()=>t('settings:import.database_backup_message'),choices:[{value:'exclude',label:()=>t('settings:import.exclude_passwords')},{value:'include',label:()=>t('settings:import.include_passwords'),danger:true},{value:'',label:()=>t('common:actions.cancel')}]});if(!['exclude','include'].includes(answer)||!alive())return;const response=await port.http('/api/backup/database?include_passwords='+(answer==='include'?'1':'0'));if(!response.ok)throw await port.responseError(response,t('settings:import.backup_failed'));const blob=await response.blob();if(alive()){save(blob,`terma-${Date.now()}.db`);notify(answer==='include'?'settings:import.backup_with_passwords':'settings:import.backup_without_passwords');}});},
   bundle(){return run(async()=>{if(!unlocked('settings:import.bundle_download_context'))return;if(await question('settings:import.bundle_download_title','settings:import.bundle_download_confirm','settings:import.bundle_download_action',false)!=='yes'||!alive()||!unlocked('settings:import.bundle_download_context'))return;const response=await port.http('/api/backup/bundle');if(!response.ok)throw await port.responseError(response,t('settings:import.bundle_download_failed'));const blob=await response.blob();if(alive()){save(blob,`terma-backup-${Date.now()}.termabackup`);notify('settings:import.bundle_downloaded');}});},
   restore(){return run(async()=>{if(!unlocked('settings:import.database_restore_context'))return;const file=state.restoreFile;if(!file)fail('settings:import.select_database_backup');let check:RestoreCheck|null=null,bindings:Credential[]=[];try{

@@ -4,7 +4,7 @@ export interface CompletionJob {
   progress?:number;transferred?:number;size?:number;
   delivery_status?:string;saved_path?:string;target_directory?:string;
 }
-interface CompletionEvent {level?:string;action?:{sftp_job_id?:unknown;download_job_id?:unknown;connection_id?:number}}
+interface CompletionEvent {level?:string;action?:{sftp_job_id?:unknown;download_job_id?:unknown;connection_id?:number;batch_summary?:boolean}}
 interface CompletionPort {
   jobs():CompletionJob[];
   queueDirectory(connectionId:number):void;
@@ -22,6 +22,9 @@ export function createSftpTaskCompletion(port:CompletionPort){
     if(job?.id)statuses.set(String(job.id),terminal.has(job.status||'')?'pending':job.status||'running');
   }
   function settle(event:CompletionEvent){
+    // A batch summary can contain both successes and failures. It cannot
+    // identify a single job's terminal state; the accompanying refresh does.
+    if(event?.action?.batch_summary)return false;
     const id=String(event?.action?.sftp_job_id||event?.action?.download_job_id||'');if(!id)return false;
     const job=port.jobs().find(item=>String(item.id||'')===id);if(!job||!active.has(job.status||''))return false;
     const failed=event.level==='error';job.status=failed?'failed':'done';job.phase='';

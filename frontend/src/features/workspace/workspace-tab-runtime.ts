@@ -1,3 +1,4 @@
+import {isDeferredConnectionTab} from '@/shared/browser-ui';
 import {workspaceServices} from '@/features/workspace/installed-services';
 import type { createTerminalBroadcastService } from '../efficiency/terminal-broadcast-service';
 
@@ -57,6 +58,8 @@ interface RuntimePort {
   releaseSftpCache(key: string): void;
   releaseLog(key: string): void;
   releaseCommand(key: string): void;
+  releaseForward?(key: string): void;
+  releaseSettings?(key: string): void;
   broadcast(): ReturnType<typeof createTerminalBroadcastService> | undefined;
   stopBroadcast(): void;
   repaintBroadcast(): void;
@@ -75,6 +78,7 @@ function connectionKind(tab: WorkspaceTab) {
 
 export function createWorkspaceTabRuntime(port: RuntimePort) {
   function render(tab: WorkspaceTab, options?: RenderOptions) {
+    if (isDeferredConnectionTab(tab.kind)) return;
     switch (tab.kind) {
       case 'terminal': return port.terminal(tab.id, tab.key, tab.title);
       case 'quick-terminal': return port.quickTerminal(tab);
@@ -107,7 +111,11 @@ export function createWorkspaceTabRuntime(port: RuntimePort) {
     const requested = new Set(keys);
     const targets = port.tabs().filter(tab => requested.has(tab.key) && !tab.pinned);
     if (targets.length) port.rememberClosed(targets.map(tab => tab.key));
-    for (const tab of targets) if (tab.kind === 'local-files') port.releaseLocal(tab.key);
+    for (const tab of targets) {
+      port.releaseForward?.(tab.key);
+      if (tab.kind === 'settings') port.releaseSettings?.(tab.key);
+      if (tab.kind === 'local-files') port.releaseLocal(tab.key);
+    }
     return new Map(targets.map(tab => [tab.key, tab]));
   }
 

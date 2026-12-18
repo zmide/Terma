@@ -7,6 +7,7 @@
 - Windows：安装版或便携版。
 - macOS：已签名并公证的 DMG；Intel 选择 `x64`，Apple Silicon 选择 `arm64`。
 - Linux：AppImage、DEB 或 RPM。
+- Android：`arm64` APK，适用于 Android 8 或更高版本，安装后由应用内置本机服务运行，无需配置服务器地址。
 
 首次启动后，在“设置 > 安全”中配置 Web 密码或访问 Token（自托管 Web 模式尤其重要）。
 

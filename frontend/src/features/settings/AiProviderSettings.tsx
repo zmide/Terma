@@ -68,7 +68,7 @@ export const AiProviderSettings = defineComponent({
                 <option value="__custom__">{tr('model_custom')}</option>
               </select>
               <TermaButton id="terminalAiModelsBtn" disabled={disabled||aiSettingsBusy.models} loading={aiSettingsBusy.models} title={tr('fetch_models')}
-                onClick={event => runAiSettingsAction('models', event, props.scope.tr)}>{settingsIcon('refresh-cw')}<span>{tr('fetch_models_short')}</span></TermaButton>
+                onClick={event => runAiSettingsAction('models', event, props.scope.tr, props.scope.workspaceTabKey)}>{settingsIcon('refresh-cw')}<span>{tr('fetch_models_short')}</span></TermaButton>
             </div>
             <input id="terminalAiModelCustom" class="terminal-ai-model-custom" ref={customInput} value={state.custom ? provider.model : ''} maxlength="200"
               spellcheck="false" placeholder={tr('model_custom_placeholder')} hidden={!state.custom} disabled={disabled||!state.custom}

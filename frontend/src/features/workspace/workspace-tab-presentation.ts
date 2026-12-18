@@ -92,6 +92,7 @@ export function localizedWorkspaceTabTitle(tab?: TabPresentation) {
 }
 
 export function localizedWorkspaceTabSubtitle(tab?: TabPresentation) {
+  if (tab?.key === "welcome" || tab?.kind === "welcome") return tr("common:workspace.welcome_subtitle", {defaultValue:"选择左侧项目后开始操作"});
   const subtitle = String(tab?.subtitle || "");
   return typeof localizedTermaUiPhrase === "function" ? localizedTermaUiPhrase(subtitle) : subtitle;
 }

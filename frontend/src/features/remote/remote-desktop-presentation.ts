@@ -1,6 +1,7 @@
 import type {RemoteClientDiagnostics, RemoteClientItem, RemoteClientProtocol} from './client-service';
 import type {RemoteDesktopPrepareOptions, RemoteDesktopPrepareResult} from './remote-desktop-service';
 import type {RemoteDesktopLaunchState} from './RemoteDesktopViews';
+import {xdmcpSessionBlocked} from './management-diagnostics';
 
 type Translate = (key: string, params?: Record<string, unknown>) => string;
 
@@ -73,6 +74,14 @@ export function createRemoteDesktopPresentation(tr: Translate) {
   function launchAction(protocol: RemoteClientProtocol, result: RemoteDesktopPrepareResult) {
     if (protocol !== 'xdmcp') return {disabled: !result.launchAllowed || !result.rdpEndpointReady || result.vncServiceBlocked};
     const {launchAllowed, serverState} = result;
+    // Global desktop inspection can miss a display manager on the saved port.
+    // Native manual launch still requires confirmation, SSH and a valid Query;
+    // automatic launch keeps its stricter readiness decision in prepare().
+    if (result.item.native_android === true) {
+      const unsafe = xdmcpSessionBlocked(serverState);
+      return {disabled: !launchAllowed || unsafe, title: tr(unsafe
+        ? 'remote:xdmcp_status.not_safe_to_start' : 'remote:xdmcp_status.android_confirm_start')};
+    }
     let titleKey = 'remote:xdmcp_status.not_safe_to_start';
     if (!launchAllowed) titleKey = 'remote:xdmcp_status.client_required';
     else if (serverState.error) titleKey = 'remote:xdmcp_status.probe_unavailable_launch_anyway';

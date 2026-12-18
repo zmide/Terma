@@ -403,6 +403,7 @@ async function checkHelperTasks() {
   assert.equal(await api.pollVncRemoteClipboardImageBridge(imageSession, true), true, "远端图片变化应自动写入本机");
   assert.equal(clipboard.imageWrites.length, 1);
   assert.deepEqual(Array.from(clipboard.imageWrites[0]), Array.from(remoteImagePng));
+  images.reset(imageSession);
   bridgeApiOverride = null;
 
   const macBridge = makeSession(makeRfb());

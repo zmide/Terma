@@ -1,6 +1,6 @@
 import {quickServices} from '@/features/quick/installed-services';
 import { backendPublicErrorParams, normalizeBackendPublicErrorCode } from '@/shared/api/public-errors';
-import { deliverCompletedDownloads, saveBrowserDownload } from './browser-delivery';
+import { createBrowserSaveNotices, deliverCompletedDownloads, saveBrowserDownload } from './browser-delivery';
 import type { sendSftpUpload } from './sftp-upload-service';
 import { sftpTaskProgress, type TaskRecord } from './sftp-task-model';
 import type { createSftpTaskCompletion } from './sftp-task-completion';
@@ -36,13 +36,15 @@ export function createTaskWorkspace(port: TaskWorkspacePort) {
     progress: sftpTaskProgress
   });
   const save = (id: string) => saveBrowserDownload(String(id), () => runtime.refresh());
+  const browserNotices = createBrowserSaveNotices(port.runtime.notify, port.runtime.tr);
   const runtime = createTaskRuntime({
     ...port.runtime,
     localize: presentation.text,
     completed: jobs => port.complete(jobs, list => deliverCompletedDownloads(list, {
       pending: port.state.pendingDownloads,
       save,
-      saved: () => port.runtime.notify(port.runtime.tr('sftp:task_ui.browser_saved'), 'success')
+      saved: job => browserNotices.saved(String(job?.id || ''), job?.notification_batch
+        ? { id:job.notification_batch, total:job.notification_batch_total } : null)
     }))
   });
   return { state: port.state, runtime, presentation, logs: createTaskLogView(), save };

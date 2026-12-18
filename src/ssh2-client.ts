@@ -8,14 +8,16 @@ const socks = require("@pondwader/socks5-server");
 const iconv = require("iconv-lite");
 const { buildRemoteStartupCommand } = require("./terminal-startup");
 const { buildTerminalSessionCommand } = require("./terminal-session");
-const { ensureHostTrusted, verifyHostKey } = require("./ssh-host-trust");
+const { acceptHostTrust, ensureHostTrusted, isHostTrustError, verifyHostKey } = require("./ssh-host-trust");
 const { builtinSshExtraOptions } = require("./ssh-command");
 const { connectionSettings, ssh2TimingOptions } = require("./ssh-connection");
 const { assertAllowedIdentityPath } = require("./identity-path");
 const { localX11Authorization } = require("./x11");
+const { attachBuiltinX11Forwarding } = require("./infrastructure/x11-forward-channel");
 const { buildRemotePosixCommand } = require("./remote-posix");
 const { remoteProbeValue } = require("./remote-probe-protocol");
 const { detectMacShellIntegration } = require("./terminal-shell-integration");
+const { bindSshInteractiveAuthentication, authenticationError } = require("./services/ssh-interactive-auth-service");
 
 const keyCompatibilityCache = new Map();
 const jumpConnectionPool = new Map();
@@ -176,9 +178,22 @@ function connectionOptions(connection, onHostTrustError: any = () => {}, socket 
   if (!extra.supported) throw new Error(`内置 SSH 不支持附加参数：${extra.unsupported}`);
   Object.assign(options, extra.options);
   if (socket) options.sock = socket;
-  options.hostVerifier = (rawKey) => {
+  const verify = rawKey => verifyHostKey(connection, rawKey, { consume:trustOptions.consumeHostTrust !== false });
+  options.hostVerifier = trustOptions.confirmHost ? (rawKey, complete) => {
+    try { complete(verify(rawKey)); }
+    catch (error) {
+      if (!isHostTrustError(error)) { onHostTrustError(error); complete(false); return; }
+      void Promise.resolve().then(() => trustOptions.confirmHost(error.challenge)).then(mode => {
+        if (!trustOptions.isConnecting() || trustOptions.signal?.aborted
+          || !["once", "persist"].includes(mode)) throw authenticationError("SSH_INTERACTIVE_AUTH_CANCELLED");
+        // The token comes from this exact handshake, never from the browser reply.
+        acceptHostTrust(error.challenge.token, mode);
+        complete(verify(rawKey));
+      }).catch(failure => { onHostTrustError(failure); complete(false); });
+    }
+  } : (rawKey) => {
     try {
-      return verifyHostKey(connection, rawKey, { consume:trustOptions.consumeHostTrust !== false });
+      return verify(rawKey);
     } catch (error) {
       onHostTrustError(error);
       return false;
@@ -241,10 +256,14 @@ function connectDirectSsh(connection, socket = null, options: any = {}) {
     const client = new Client();
     let settled = false;
     let hostTrustError = null;
+    let disposeAuthentication = () => {};
+    const onAbort = () => finish(authenticationError("SSH_INTERACTIVE_AUTH_CANCELLED"));
     const finish = (error = null) => {
       if (settled) return;
       settled = true;
       client.removeListener("ready", onReady);
+      options.signal?.removeEventListener("abort", onAbort);
+      disposeAuthentication();
       if (error) {
         try { client.end(); } catch {}
         reject(error);
@@ -257,16 +276,29 @@ function connectDirectSsh(connection, socket = null, options: any = {}) {
     const onError = (error) => {
       if (!settled) finish(hostTrustError || normalizeSshTransportError(error, connection));
     };
+    client.once("close", () => {
+      if (!settled) finish(hostTrustError || normalizeSshTransportError(new Error("Connection closed"), connection));
+    });
     client.once("ready", onReady);
     client.on("error", onError);
-    if (isPasswordConnection(connection)) {
-      client.on("keyboard-interactive", (_name, _instructions, _lang, prompts, complete) => {
-        const password = String(connection.ssh_password || "");
-        complete((prompts || []).map(() => password));
-      });
-    }
+    const interactiveOptions = options.authenticate ? {...options, authenticate:challenge => options.authenticate({
+      ...challenge, peer:{
+        host:String(connection.ssh_host || ""), port:Number(connection.ssh_port || 22),
+        user:String(connection.ssh_user || ""), role:options.peerRole === "jump" ? "jump" : "target"
+      }
+    })} : options;
+    disposeAuthentication = bindSshInteractiveAuthentication(client, connection, interactiveOptions, finish);
+    if (options.signal?.aborted) { onAbort(); return; }
+    options.signal?.addEventListener("abort", onAbort, {once:true});
     try {
-      client.connect(connectionOptions(connection, (error) => { hostTrustError = error; }, socket, options));
+      const config = connectionOptions(connection, (error) => { hostTrustError = error; }, socket,
+        {...options, isConnecting:() => !settled});
+      if (options.authenticate) {
+        config.authHandler = [...config.authHandler.filter(method => method !== "keyboard-interactive"), "keyboard-interactive"];
+        config.tryKeyboard = true;
+      }
+      if (options.authenticate || options.confirmHost) config.readyTimeout = Math.max(config.readyTimeout || 0, 120000);
+      client.connect(config);
     } catch (error) {
       finish(hostTrustError || normalizeSshTransportError(error, connection));
     }
@@ -286,6 +318,13 @@ function spawnPasswordCommand(connection, command, options: any = {}) {
   child.killed = false;
   child.client = null;
   child.channel = null;
+  const controller = new AbortController();
+  const abortHandshake = () => {
+    controller.abort();
+    if (child.client && !child.channel) child.kill();
+  };
+  options.signal?.addEventListener("abort", abortHandshake, {once:true});
+  if (options.signal?.aborted) abortHandshake();
   let closed = false;
   let firstError = null;
   child.on("error", () => {});
@@ -293,6 +332,8 @@ function spawnPasswordCommand(connection, command, options: any = {}) {
   const close = (code = null, signal = null) => {
     if (closed) return;
     closed = true;
+    options.signal?.removeEventListener("abort", abortHandshake);
+    controller.abort();
     try { child.stdin.unpipe(); } catch {}
     try { child.stdout.end(); } catch {}
     try { child.stderr.end(); } catch {}
@@ -301,6 +342,7 @@ function spawnPasswordCommand(connection, command, options: any = {}) {
   };
 
   const reportError = (error) => {
+    if (closed) return;
     const normalized = normalizeSshTransportError(error, connection);
     if (!firstError) {
       firstError = normalized;
@@ -313,6 +355,7 @@ function spawnPasswordCommand(connection, command, options: any = {}) {
 
   child.kill = (signal = "SIGTERM") => {
     child.killed = true;
+    controller.abort();
     try { child.channel?.close(); } catch {}
     try { child.client?.end(); } catch {}
     close(null, signal);
@@ -321,7 +364,9 @@ function spawnPasswordCommand(connection, command, options: any = {}) {
 
   queueMicrotask(async () => {
     try {
-      const client: any = await connectPassword(connection);
+      if (closed) return;
+      const client: any = await connectSsh(connection, {...options, signal:controller.signal});
+      if (closed || child.killed) {client.end(); return;}
       child.client = client;
       let removeX11Handler = () => {};
       client.on("error", reportError);
@@ -332,19 +377,20 @@ function spawnPasswordCommand(connection, command, options: any = {}) {
       let channelOptions = {};
       if (x11Mode) {
         const authorization = localX11Authorization(x11Mode);
-        const handler = (_info, accept, rejectX11) => openBuiltinX11Channel(authorization, accept, rejectX11);
-        client.on("x11", handler);
-        removeX11Handler = () => client.removeListener("x11", handler);
-        client.once("close", removeX11Handler);
-        channelOptions = {x11:{screen:authorization.screen}};
+        const forwarding = attachBuiltinX11Forwarding(client, authorization);
+        removeX11Handler = forwarding.close;
+        channelOptions = {x11:forwarding.options};
       }
       client.exec(String(command || ""), channelOptions, (error, channel) => {
+        if (closed || child.killed) {channel?.close(); return;}
         if (error) {
           removeX11Handler();
           reportError(error);
           return;
         }
+        options.signal?.removeEventListener("abort", abortHandshake);
         child.channel = channel;
+        child.emit("spawn");
         child.stdin.pipe(channel);
         channel.pipe(child.stdout);
         channel.stderr?.pipe(child.stderr);
@@ -453,7 +499,7 @@ function shouldFallbackFromX11(diagnostics) {
 }
 
 async function openPasswordShell(connection, options: any = {}) {
-  const client: any = await connectSsh(connection);
+  const client: any = await connectSsh(connection, options);
   const requestedStartup = buildRemoteStartupCommand(connection);
   const shellStartup = requestedStartup || (connection.terminal_startup_mode !== "program"
     ? await detectMacShellIntegration(client) : "");
@@ -480,11 +526,9 @@ async function openPasswordShell(connection, options: any = {}) {
     if (x11Mode) {
       try {
         const authorization = localX11Authorization(x11Mode);
-        const handler = (_info, accept, rejectX11) => openBuiltinX11Channel(authorization, accept, rejectX11);
-        client.on("x11", handler);
-        removeX11Handler = () => client.removeListener("x11", handler);
-        client.once("close", removeX11Handler);
-        x11Options = {screen:authorization.screen};
+        const forwarding = attachBuiltinX11Forwarding(client, authorization);
+        removeX11Handler = forwarding.close;
+        x11Options = forwarding.options;
       } catch (error) {
         x11Diagnostics = {
           requested:true,
@@ -496,6 +540,9 @@ async function openPasswordShell(connection, options: any = {}) {
       }
     }
     const openMainChannel = () => {
+      if (options.signal?.aborted) {
+        client.end(); reject(authenticationError("SSH_INTERACTIVE_AUTH_CANCELLED")); return;
+      }
       const channelOptions = x11Options ? {x11:x11Options} : {};
       if (startupCommand) client.exec(startupCommand, {pty, ...channelOptions}, callback);
       else client.shell(pty, channelOptions, callback);
@@ -513,69 +560,27 @@ async function openPasswordShell(connection, options: any = {}) {
   });
 }
 
-function rewriteX11Authorization(channel, socket, cookie) {
-  let pending = Buffer.alloc(0);
-  const fail = (message) => {
-    try { channel.close(); } catch {}
-    try { socket.destroy(new Error(message)); } catch {}
-  };
-  const onData = (chunk) => {
-    pending = Buffer.concat([pending, Buffer.from(chunk)]);
-    if (pending.length < 12) return;
-    const littleEndian = pending[0] === 0x6c;
-    const bigEndian = pending[0] === 0x42;
-    if (!littleEndian && !bigEndian) return fail("X11 客户端握手字节序无效");
-    const readUInt16 = littleEndian ? Buffer.prototype.readUInt16LE : Buffer.prototype.readUInt16BE;
-    const protocolLength = readUInt16.call(pending, 6);
-    const cookieLength = readUInt16.call(pending, 8);
-    const protocolPadded = (protocolLength + 3) & ~3;
-    const cookiePadded = (cookieLength + 3) & ~3;
-    const total = 12 + protocolPadded + cookiePadded;
-    if (total > 64 * 1024) return fail("X11 客户端握手过大");
-    if (pending.length < total) return;
-    const protocol = pending.subarray(12, 12 + protocolLength).toString("ascii");
-    if (protocol !== "MIT-MAGIC-COOKIE-1" || cookieLength !== cookie.length) return fail("X11 授权协议不兼容");
-    cookie.copy(pending, 12 + protocolPadded);
-    channel.removeListener("data", onData);
-    if (!socket.write(pending)) channel.pause?.();
-    socket.once("drain", () => channel.resume?.());
-    channel.pipe(socket);
-  };
-  channel.on("data", onData);
-  socket.pipe(channel);
-  channel.on("error", () => socket.destroy());
-  socket.on("error", () => { try { channel.close(); } catch {} });
-}
-
-function openBuiltinX11Channel(authorization, accept, reject) {
-  const connectOptions = authorization.socket_path
-    ? {path:authorization.socket_path}
-    : {host:authorization.host, port:authorization.port};
-  const socket = net.createConnection(connectOptions);
-  let accepted = false;
-  socket.once("connect", () => {
-    try {
-      const channel = accept();
-      accepted = true;
-      rewriteX11Authorization(channel, socket, authorization.cookie);
-    } catch (error) {
-      socket.destroy();
-      try { reject(); } catch {}
-    }
-  });
-  socket.once("error", () => {
-    if (!accepted) {
-      try { reject(); } catch {}
-    }
-  });
-}
-
-function openJumpSocket(client, connection) {
+function openJumpSocket(client, connection, signal?: AbortSignal) {
   return new Promise((resolve, reject) => {
-    client.forwardOut("127.0.0.1", 0, String(connection.ssh_host || ""), Number(connection.ssh_port || 22), (error, stream) => {
-      if (error) reject(normalizeSshTransportError(error, connection));
-      else resolve(stream);
-    });
+    let settled = false;
+    const finish = (error, stream = null) => {
+      if (settled) { stream?.destroy(); return; }
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", abort);
+      client.removeListener("close", closed);
+      if (error) reject(error); else resolve(stream);
+    };
+    const abort = () => finish(authenticationError("SSH_INTERACTIVE_AUTH_CANCELLED"));
+    const closed = () => finish(normalizeSshTransportError(new Error("Connection closed"), connection));
+    const timer = setTimeout(() => finish(normalizeSshTransportError(new Error("SSH channel open timeout"), connection)), 30_000);
+    timer.unref?.();
+    if (signal?.aborted) { abort(); return; }
+    signal?.addEventListener("abort", abort, {once:true});
+    client.once("close", closed);
+    try {
+      client.forwardOut("127.0.0.1", 0, String(connection.ssh_host || ""), Number(connection.ssh_port || 22), finish);
+    } catch (error) { finish(normalizeSshTransportError(error, connection)); }
   });
 }
 
@@ -627,30 +632,45 @@ function closeJumpConnectionPool() {
   jumpConnectionPool.clear();
 }
 
-async function connectSsh(connection) {
+async function connectSsh(connection, options: any = {}) {
   const jumpId = Number(connection?.jump_connection_id || 0);
-  if (!jumpId) return connectDirectSsh(connection);
+  if (!jumpId) return connectDirectSsh(connection, null, options);
   const jump = storedConnection(jumpId);
   if (jump.jump_connection_id) throw new Error("当前仅支持单级跳板连接");
-  const lease: any = await acquireJumpConnection(jump);
+  // Interactive connections belong to one terminal. A pooled authenticated jump
+  // would otherwise reuse another terminal's one-time verification.
+  const interactive = Boolean(options.authenticate || options.confirmHost);
+  const jumpClient: any = interactive ? await connectDirectSsh(jump, null, {...options, peerRole:"jump"}) : null;
+  const lease: any = interactive
+    ? {client:jumpClient, release:() => jumpClient.end()}
+    : await acquireJumpConnection(jump);
+  const abort = () => lease.release();
+  if (interactive) options.signal?.addEventListener("abort", abort, {once:true});
+  let socket: any;
   try {
-    const socket: any = await openJumpSocket(lease.client, connection);
-    const client: any = await connectDirectSsh(connection, socket);
+    socket = await openJumpSocket(lease.client, connection, options.signal);
+    const client: any = await connectDirectSsh(connection, socket, {...options, peerRole:"target"});
+    options.signal?.removeEventListener("abort", abort);
     client.__termaJumpClient = lease.client;
     client.once("close", lease.release);
     return client;
   } catch (error) {
+    options.signal?.removeEventListener("abort", abort);
+    socket?.destroy();
     lease.release();
     throw error;
   }
 }
 
-async function ensureConnectionHostTrusted(connection) {
+async function ensureConnectionHostTrusted(connection, options: {terminal?: boolean} = {}) {
   const jumpId = Number(connection?.jump_connection_id || 0);
   if (!jumpId) return ensureHostTrusted(connection);
   const jump = storedConnection(jumpId);
   if (jump.jump_connection_id) throw new Error("当前仅支持单级跳板连接");
-  await ensureHostTrusted(jump);
+  const jumpTrust = await ensureHostTrusted(jump);
+  // A built-in terminal verifies its target in the authenticated SSH handshake.
+  // HTTP preflight must not log into a jump which needs a live OTP response.
+  if (options.terminal === true && shouldUseBuiltinSsh(connection)) return jumpTrust;
   const jumpClient: any = await connectDirectSsh(jump, null, { consumeHostTrust:false });
   try {
     const socket = await openJumpSocket(jumpClient, connection);
@@ -806,7 +826,17 @@ async function startRemoteForward(client, forward, onError, onConnectionError = 
     channel.on("error", () => socket.destroy());
   });
   await new Promise((resolve, reject) => {
-    client.forwardIn(bindHost, bindPort, (error) => error ? reject(error) : resolve(null));
+    let settled = false;
+    const finish = (error = null) => {
+      if (settled) return;
+      settled = true;
+      client.removeListener("close", closed);
+      if (error) reject(error); else resolve(null);
+    };
+    const closed = () => finish(new Error("SSH connection closed while requesting remote forwarding"));
+    client.once("close", closed);
+    try {client.forwardIn(bindHost, bindPort, finish);}
+    catch (error) {finish(error);}
   });
   return {
     close: () => new Promise((resolve) => {
@@ -825,13 +855,16 @@ async function startRemoteForward(client, forward, onError, onConnectionError = 
 }
 
 async function startPasswordForward(connection, forward, callbacks: any = {}) {
-  const client: any = await connectPassword(connection);
+  const client: any = await connectSsh(connection, callbacks);
   let closing = false;
   let clientClosed = false;
   let listener;
   let closeTask: Promise<any> | null = null;
   const onError = (error) => reportForwardError(callbacks.onError, normalizeSshTransportError(error, connection));
   const onConnectionError = (error) => reportForwardError(callbacks.onConnectionError, normalizeSshTransportError(error, connection));
+  const abort = () => {try {client.destroy();} catch {}};
+  callbacks.signal?.addEventListener("abort", abort, {once:true});
+  if (callbacks.signal?.aborted) abort();
   client.on("error", onError);
   client.on("close", () => {
     clientClosed = true;
@@ -846,13 +879,15 @@ async function startPasswordForward(connection, forward, callbacks: any = {}) {
     if (forward.mode === "local") listener = await startLocalForward(client, forward, onError, onConnectionError);
     else if (forward.mode === "remote") listener = await startRemoteForward(client, forward, onError, onConnectionError);
     else listener = await startSocksForward(client, forward, onError, onConnectionError);
-    if (clientClosed) {
+    if (clientClosed || callbacks.signal?.aborted) {
       try { await Promise.resolve(listener?.close?.()).catch(() => {}); } catch {}
       throw new Error("SSH connection closed while the forward listener was starting");
     }
   } catch (error) {
     try { client.end(); } catch {}
     throw normalizeSshTransportError(error, connection);
+  } finally {
+    callbacks.signal?.removeEventListener("abort", abort);
   }
   return {
     client,

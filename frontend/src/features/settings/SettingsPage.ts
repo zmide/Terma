@@ -43,6 +43,21 @@ export function renderAiSettings(scope: SettingsViewPort): VNodeChild {
 }
 export function renderSecuritySettings(scope: SettingsViewPort): VNodeChild {
     const s = scope.securitySettings || {};
+    if (scope.runtimeSettings?.distribution === 'android') {
+        return h('div', {class:'settings-group', id:'settings-basic', hidden:scope.activeSettingsSection !== 'settings-basic'}, [
+            h('div', {class:'settings-group-head'}, [
+                h('h3', null, scope.tr('settings:auto.security_settings')),
+                h('span', null, scope.tr('settings:auto.security_description'))
+            ]),
+            h('div', {class:'settings-grid settings-waterfall'}, [
+                sshHostTrustPanelView(scope),
+                h('section', null, [
+                    h('h3', null, scope.tr('settings:auto.config_encryption')),
+                    h('p', {class:'muted'}, scope.tr('errors:backend.android_encryption_managed'))
+                ])
+            ])
+        ]);
+    }
     return h("div", {
         "class": "settings-group", "id": "settings-basic", hidden: scope.activeSettingsSection !== 'settings-basic'
     }, [h("div", {

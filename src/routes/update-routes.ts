@@ -1,9 +1,12 @@
 import { IncomingMessage, ServerResponse } from "node:http";
 import { URL } from "node:url";
-import { isFnosDistribution } from "../infrastructure/distribution-policy";
+import { isAndroidDistribution, isFnosDistribution } from "../infrastructure/distribution-policy";
 import { fnosUpdateStatus, selectFnosUpdateAsset } from "../infrastructure/fnos-updates";
 import type { UpdateAsset } from "../update-installer";
 import { publicErrorBody } from "../public-error";
+import {isAndroidLocalRequest} from "../infrastructure/android-local-request";
+import {createReadStream} from "node:fs";
+import {pipeline} from "node:stream/promises";
 
 interface UpdateCheckerLike {
   packageInfo: { version?: string; releaseRevision?: number };
@@ -38,6 +41,27 @@ export async function handleUpdateRoutes(
   dependencies: UpdateRouteDependencies
 ): Promise<boolean> {
   const { checker, installer, sendJson } = dependencies;
+  if (isAndroidDistribution() && pathname === "/api/updates/android-package" && request.method === "GET") {
+    if (!isAndroidLocalRequest(request)) {
+      sendJson(response, {error:"Android update requires the authenticated local app"}, 403);
+      return true;
+    }
+    try {
+      const state = await installer.verifyDownloaded(checker.status());
+      if (state.package_type !== "apk") throw new Error("Android APK required");
+      response.writeHead(200, {"Content-Type":"application/vnd.android.package-archive", "Cache-Control":"no-store"});
+      await pipeline(createReadStream(state.file), response);
+    } catch (error) {
+      if (!response.headersSent) sendJson(response, {error:error instanceof Error ? error.message : String(error)}, 422);
+      else response.destroy();
+    }
+    return true;
+  }
+  if (isAndroidDistribution() && pathname.startsWith("/api/updates/")
+    && (pathname === "/api/updates/open" || pathname === "/api/updates/open-directory")) {
+    sendJson(response, publicErrorBody("ANDROID_UPDATE_MANAGED", "请通过 Android 系统安装器升级 Terma"), 409);
+    return true;
+  }
   if (isFnosDistribution() && pathname.startsWith("/api/updates/")
     && (pathname.includes("/download") || pathname === "/api/updates/open" || pathname === "/api/updates/open-directory")) {
     if (request.method === "GET" && pathname === "/api/updates/download/status") sendJson(response, fnosUpdateStatus(checker.status()));
@@ -93,7 +117,7 @@ export async function handleUpdateRoutes(
   if (request.method === "GET" && pathname === "/api/updates/download/status") {
     sendJson(response, {
       ...(installer.status(checker.status()) as object),
-      can_open: dependencies.canOpenPackage(),
+      can_open: isAndroidDistribution() || dependencies.canOpenPackage(),
       can_open_directory: dependencies.canOpenDirectory()
     });
     return true;
@@ -112,7 +136,7 @@ export async function handleUpdateRoutes(
       const release = await checker.check({ force: false });
       sendJson(response, {
         ...(await installer.download(release) as object),
-        can_open: dependencies.canOpenPackage(),
+        can_open: isAndroidDistribution() || dependencies.canOpenPackage(),
         can_open_directory: dependencies.canOpenDirectory()
       });
     } catch (error) {

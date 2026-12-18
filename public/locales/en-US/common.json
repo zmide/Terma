@@ -1100,6 +1100,7 @@
     "reason_authorization_required_running": "This browser session does not have desktop-integration access. The X Server is running, but starting, stopping, and local application calls are available only in the Terma desktop app.",
     "reason_authorization_required": "This browser session does not have desktop-integration access. Approve temporary access in the Terma desktop app before starting the X Server or calling local applications.",
     "reason_xserver_ready": "X Server is ready",
+    "reason_android_x11_open_required": "Open X11 from the app toolbar, return to the workspace, then launch the remote application.",
     "reason_xserver_display_unavailable": "An X Server was detected, but DISPLAY is not ready",
     "reason_xserver_installed_stopped": "X Server is installed and can be started by Terma",
     "reason_xserver_runtime_missing": "The current package does not include an X Server runtime",

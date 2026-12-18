@@ -104,6 +104,8 @@
 .terma-sftp-comparison-root { display:contents; }
 .terma-sftp-editor-root .sftp-editor-workspace > .sftp-code-editor { height:auto; min-height:0; }
 .terma-sftp-editor-root .sftp-editor-modal { resize:none; }
+.terma-sftp-editor-root .sftp-editor-body { display:contents; }
+.terma-sftp-editor-root .sftp-editor-options-toggle { display:none; }
 .terma-sftp-editor-root .sftp-editor-modal .sftp-editor-head { grid-template-columns:minmax(0,1fr) auto; gap:10px 16px; align-items:start; }
 .terma-sftp-editor-root .sftp-editor-title { min-width:0; display:grid; gap:3px; }
 .terma-sftp-editor-root .sftp-editor-modal .sftp-editor-title h2 { margin:0; padding:0; border:0; font-size:20px; line-height:1.3; white-space:normal; overflow-wrap:anywhere; overflow:visible; }
@@ -120,27 +122,39 @@
   .terma-sftp-editor-root .sftp-editor-modal .sftp-editor-title h2 { font-size:17px; }
   .terma-sftp-editor-root .sftp-editor-head > .sftp-editor-controls { grid-row:3; grid-template-columns:repeat(2,minmax(0,1fr)); }
 }
-@container sftp-editor (max-width:310px) {
-  .terma-sftp-editor-root .sftp-editor-head > .sftp-editor-controls { grid-template-columns:minmax(0,1fr); }
-}
 .terma-sftp-editor-root .sftp-editor-resize-handle { position:absolute; right:2px; bottom:2px; z-index:3; width:18px; height:18px; display:grid; place-items:center; cursor:nwse-resize; touch-action:none; border:0; background:transparent; }
 .terma-sftp-editor-root .sftp-editor-resize-handle::after { content:""; width:10px; height:10px; border-right:2px solid var(--muted); border-bottom:2px solid var(--muted); border-bottom-right-radius:7px; background:transparent; }
 .terma-sftp-editor-root .sftp-editor-resize-handle:focus-visible { outline:2px solid var(--accent2); outline-offset:-2px; }
 html.sftp-editor-resizing, html.sftp-editor-resizing * { cursor:nwse-resize !important; user-select:none !important; }
 .terma-sftp-editor-root .sftp-editor-drag-handle { touch-action:none; }
-@media (max-width:760px) {
+@media (max-width:760px), (max-height:460px) {
   .terma-sftp-editor-root .sftp-editor-controls select { min-height:38px; height:38px; font-size:12px; }
-  .terma-sftp-editor-root .sftp-editor-modal { display:flex; flex-direction:column; overflow-y:auto; }
+  .terma-sftp-editor-root .sftp-editor-modal { --modal-card-padding:12px; display:flex; flex-direction:column; overflow:hidden; }
   .terma-sftp-editor-root .sftp-editor-modal > .sftp-editor-head,
-  .terma-sftp-editor-root .sftp-editor-modal > .sftp-editor-options,
   .terma-sftp-editor-root .sftp-editor-modal > .actions { flex:0 0 auto; }
-  .terma-sftp-editor-root .sftp-editor-workspace { flex:1 0 240px; }
-  .terma-sftp-editor-root .sftp-editor-workspace.showing-diff { flex-basis:400px; }
-  .terma-sftp-editor-root .sftp-editor-head-actions { grid-template-columns:minmax(0,1fr); }
-  .terma-sftp-editor-root .sftp-editor-window-controls { grid-row:1; justify-content:flex-end; }
-  .terma-sftp-editor-root .sftp-editor-controls { grid-row:2; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .terma-sftp-editor-root .sftp-editor-body { display:flex; flex-direction:column; flex:1 1 0; min-height:0; overflow:auto; }
+  .terma-sftp-editor-root .sftp-editor-workspace { flex:1 0 140px; }
+  .terma-sftp-editor-root .sftp-editor-workspace.showing-diff { flex-basis:320px; }
+  .terma-sftp-editor-root .sftp-editor-body > .sftp-editor-options { flex:0 0 auto; margin-inline:0; padding-inline:0; border-bottom:0; }
+  .terma-sftp-editor-root .sftp-editor-modal:not(.showing-options) :is(.sftp-editor-controls,.sftp-editor-options) { display:none; }
+  .terma-sftp-editor-root .sftp-editor-modal .sftp-editor-head { gap:6px; padding-bottom:8px; }
+  .terma-sftp-editor-root .sftp-editor-head > .sftp-editor-window-controls { grid-row:1; }
+  .terma-sftp-editor-root .sftp-editor-window-controls .sftp-editor-options-toggle { display:inline-flex; }
+  .terma-sftp-editor-root .sftp-editor-head > .sftp-editor-controls { max-height:min(160px,30dvh); overflow:auto; grid-row:3; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .terma-sftp-editor-root .sftp-editor-modal .sftp-editor-title { grid-column:1 / -1; grid-row:2; gap:2px; }
+  .terma-sftp-editor-root .sftp-editor-modal .sftp-editor-title h2,
+  .terma-sftp-editor-root .sftp-editor-title .sftp-editor-source { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .terma-sftp-editor-root .sftp-editor-modal .sftp-editor-title h2 { font-size:15px; }
+  .terma-sftp-editor-root .sftp-editor-modal > .actions { display:flex; flex-wrap:wrap; gap:6px; padding-block:8px; overflow:visible; }
+  .terma-sftp-editor-root .sftp-editor-modal > .actions > button { flex:1 1 auto; min-width:0; min-height:36px; padding:6px; font-size:12px; }
+  .terma-sftp-editor-root .sftp-editor-modal > .actions .shortcut-hint { display:none; }
+}
+@container sftp-editor (max-width:310px) {
+  .terma-sftp-editor-root .sftp-editor-head > .sftp-editor-controls { grid-template-columns:minmax(0,1fr); }
 }
 @media (max-width:760px) {
+  .sftp-navigation-row.terma-sftp-root:has(.sftp-path-editor:not([hidden])) { grid-template-columns:minmax(0,1fr) auto; }
+  .sftp-navigation-row.terma-sftp-root:has(.sftp-path-editor:not([hidden])) > .sftp-navigation-actions { display:none; }
   .sftp-vue-menu-entry > button { min-width:0; min-height:40px; }
 }
 @media (max-width:760px) {
