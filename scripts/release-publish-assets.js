@@ -20,7 +20,7 @@ function releaseFileNames(directory) {
 }
 
 function expectedReleaseFiles(version = packageJson.version) {
-  const core = ["windows", "linux", "macos", "linux-source", "fnos-x64", "fnos-arm64"]
+  const core = ["windows", "linux", "macos", "linux-source", "fnos-x64", "fnos-arm64", "android"]
     .flatMap(platform => expectedArtifacts(platform, version));
   const blockmaps = core
     .filter(name => /windows-x64-installer\.exe$/i.test(name))

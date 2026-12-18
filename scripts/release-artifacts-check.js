@@ -32,6 +32,9 @@ function expectedArtifacts(platform, version = packageJson.version) {
   if (platform === "linux-source") {
     return [`${product}-${releaseVersion}-linux-source-noarch.tar.gz`];
   }
+  if (platform === "android") {
+    return [`${product}-${releaseVersion}-android-arm64.apk`];
+  }
   const fnos = platform.match(/^fnos-(x64|arm64)$/);
   if (fnos) {
     const fpk = `${product}-${releaseVersion}-fnos-${fnos[1]}.fpk`;
@@ -46,6 +49,7 @@ function relevantArtifacts(platform, names) {
     linux: /\.(?:AppImage|deb|rpm|blockmap)$/i,
     macos: /\.(?:dmg|zip|blockmap)$/i,
     "linux-source": /\.tar\.gz$/i,
+    android: /\.apk$/i,
     "fnos-x64": /\.fpk(?:\.sha256)?$/i,
     "fnos-arm64": /\.fpk(?:\.sha256)?$/i
   };

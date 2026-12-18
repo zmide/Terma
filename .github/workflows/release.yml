@@ -334,6 +334,171 @@ jobs:
     needs: regression
     uses: ./.github/workflows/fnos.yml
 
+  android:
+    name: Android
+    needs: regression
+    runs-on: windows-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      TERMA_ANDROID_TOOLS_DIR: C:/android-tools
+      TERMA_X11_CACHE: C:/android-cache/terma-x11
+      TERMA_X11_BUILD: C:/android-build/terma-x11
+      TERMA_RDP_CACHE: C:/android-cache/terma-rdp
+      TERMA_RDP_BUILD: C:/android-build/terma-rdp
+      TERMA_NODE_MOBILE_ZIP: nodejs-mobile-android-24.22.1-0.zip
+      TERMA_NODE_MOBILE_SHA256: d6fd9f610fe5d81fede8f0d400c5a62723247725a19831835f15abf4f0604250
+      TERMA_ANDROID_CMAKE_SHA256: dd54cc866afbd2cfc46189dd4864cdfb5bf8e2a34ec56e80188da0a138567b5e
+      TERMA_ANDROID_SIGNING_CERT_SHA256: 15c8116ce65f475ff7fa29aaa54281b3b17d0adfacb500752661396651eee71d
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web assets
+        run: npm run build
+
+      - name: Prepare Android toolchain
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $tar = Join-Path $env:SystemRoot "System32/tar.exe"
+          $sdk = $env:ANDROID_HOME
+          if (-not $sdk) { $sdk = $env:ANDROID_SDK_ROOT }
+          foreach ($name in @("build-tools/35.0.1", "platforms/android-35", "ndk/27.3.13750724")) {
+            if (-not (Test-Path "$sdk/$name")) { throw "Missing Android SDK component: $name" }
+          }
+          $python = (Get-Command python -ErrorAction Stop).Source
+          $gitBash = "C:/Program Files/Git/bin/bash.exe"
+          $patch = "C:/Program Files/Git/usr/bin/patch.exe"
+          if (-not (Test-Path $gitBash) -or -not (Test-Path $patch)) { throw "Missing Git Bash or patch" }
+          $vswhere = "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe"
+          if (-not (Test-Path $vswhere)) { throw "Missing Visual Studio Installer" }
+          $install = (& $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath | Select-Object -First 1)
+          if (-not $install) { throw "Missing Visual Studio C++ toolchain" }
+          $vcvars = (Join-Path $install "VC/Auxiliary/Build/vcvars64.bat") -replace "\\", "/"
+          if (-not (Test-Path $vcvars)) { throw "Missing vcvars64.bat" }
+          $tools = $env:TERMA_ANDROID_TOOLS_DIR
+          New-Item -ItemType Directory -Force -Path "$tools/sdk-release/cmake/3.31.6", "$tools/toolchains", "$tools/nodejs-mobile-24", $env:TERMA_X11_CACHE, $env:TERMA_X11_BUILD, $env:TERMA_RDP_CACHE, $env:TERMA_RDP_BUILD | Out-Null
+          foreach ($link in @("build-tools", "platforms", "licenses", "platform-tools")) {
+            if ((Test-Path "$sdk/$link") -and -not (Test-Path "$tools/sdk-release/$link")) { New-Item -ItemType Junction -Path "$tools/sdk-release/$link" -Target "$sdk/$link" | Out-Null }
+          }
+          $cmakeZip = Join-Path $env:RUNNER_TEMP "cmake-3.31.6-windows.zip"
+          Invoke-WebRequest -Uri "https://dl.google.com/android/repository/cmake-3.31.6-windows.zip" -OutFile $cmakeZip
+          if ((Get-FileHash $cmakeZip -Algorithm SHA256).Hash.ToLower() -ne $env:TERMA_ANDROID_CMAKE_SHA256) { throw "Android SDK CMake archive digest mismatch" }
+          & $tar -xf $cmakeZip -C "$tools/sdk-release/cmake/3.31.6"
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$tools/sdk-release/cmake/3.31.6/bin/cmake.exe")) { throw "Android SDK CMake 3.31.6 extraction failed" }
+          if (-not (Test-Path "$tools/toolchains/android-ndk-r27d")) { New-Item -ItemType Junction -Path "$tools/toolchains/android-ndk-r27d" -Target "$sdk/ndk/27.3.13750724" | Out-Null }
+          $nodeZip = Join-Path $env:RUNNER_TEMP $env:TERMA_NODE_MOBILE_ZIP
+          Invoke-WebRequest -Uri "https://github.com/fogtape/nodejs-mobile/releases/download/v24.22.1-0/$env:TERMA_NODE_MOBILE_ZIP" -OutFile $nodeZip
+          if ((Get-FileHash $nodeZip -Algorithm SHA256).Hash.ToLower() -ne $env:TERMA_NODE_MOBILE_SHA256) { throw "Node.js Mobile archive digest mismatch" }
+          & $tar -xf $nodeZip -C "$tools/nodejs-mobile-24"
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path "$tools/nodejs-mobile-24/bin/arm64-v8a/libnode.so")) { throw "Node.js Mobile extraction failed" }
+          Add-Content -Path $env:GITHUB_ENV -Value "JAVA_HOME=$env:JAVA_HOME_17_X64"
+          Add-Content -Path $env:GITHUB_ENV -Value "ANDROID_HOME=$tools/sdk-release"
+          Add-Content -Path $env:GITHUB_ENV -Value "ANDROID_SDK_ROOT=$tools/sdk-release"
+          Add-Content -Path $env:GITHUB_ENV -Value "ANDROID_NDK_HOME=$tools/toolchains/android-ndk-r27d"
+          Add-Content -Path $env:GITHUB_ENV -Value "TERMA_PYTHON=$python"
+          Add-Content -Path $env:GITHUB_ENV -Value "TERMA_PATCH=$patch"
+          Add-Content -Path $env:GITHUB_ENV -Value "TERMA_VCVARS64=$vcvars"
+          Add-Content -Path $env:GITHUB_ENV -Value "TERMA_GIT_BASH=$gitBash"
+
+      - name: Prepare pinned native dependencies
+        shell: bash
+        run: |
+          node android/tools/prepare-rdp.cjs
+          node android/tools/prepare-x11.cjs --production
+          node android/tools/stage-x11.cjs
+
+      - name: Build Android release APK
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $delivery = Get-ChildItem -Directory -Path $env:TERMA_X11_BUILD -Filter "delivery-*" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          if (-not $delivery) { throw "Missing audited X11 delivery" }
+          $env:TERMA_X11_DELIVERY = $delivery.FullName
+          & ./android/gradlew.bat -p android --no-daemon --console=plain :app:assembleRelease
+          if ($LASTEXITCODE -ne 0) { throw "Gradle assembleRelease failed" }
+          if (-not (Test-Path android/app/build/outputs/apk/release/app-release-unsigned.apk)) { throw "Missing unsigned release APK" }
+          python android/tools/x11-build/audit-packages.py android/app/build/outputs/apk --release
+          if ($LASTEXITCODE -ne 0) { throw "APK audit failed" }
+
+      - name: Sign and verify Android APK
+        shell: pwsh
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          foreach ($name in @("ANDROID_KEYSTORE_BASE64", "ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD")) {
+            if (-not (Get-Item "Env:$name" -ErrorAction SilentlyContinue).Value) { throw "Missing Android signing secret: $name" }
+          }
+          $keystore = Join-Path $env:RUNNER_TEMP "terma-release.jks"
+          try {
+            [IO.File]::WriteAllBytes($keystore, [Convert]::FromBase64String($env:ANDROID_KEYSTORE_BASE64))
+            $buildTools = "$env:ANDROID_HOME/build-tools/35.0.1"
+            $tar = Join-Path $env:SystemRoot "System32/tar.exe"
+            $version = node -p "require('./package.json').version"
+            $revision = node -p "Number(require('./package.json').releaseRevision || 0)"
+            $versionCode = [regex]::Match((Get-Content android/app/build.gradle -Raw), "versionCode\s+(\d+)").Groups[1].Value
+            $unsigned = "android/app/build/outputs/apk/release/app-release-unsigned.apk"
+            $aligned = "android/app/build/outputs/apk/release/app-release-aligned.apk"
+            $signed = "release/android/Terma-$version-android-arm64.apk"
+            New-Item -ItemType Directory -Force -Path "release/android" | Out-Null
+            & "$buildTools/zipalign.exe" -P 16 -f 4 $unsigned $aligned
+            if ($LASTEXITCODE -ne 0) { throw "zipalign failed" }
+            & (Join-Path $env:JAVA_HOME "bin/java.exe") -jar "$buildTools/lib/apksigner.jar" sign --ks $keystore --ks-key-alias $env:ANDROID_KEY_ALIAS --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEY_PASSWORD --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --v4-signing-enabled false --out $signed $aligned
+            if ($LASTEXITCODE -ne 0) { throw "apksigner sign failed" }
+            & "$buildTools/zipalign.exe" -c -P 16 4 $signed
+            if ($LASTEXITCODE -ne 0) { throw "Signed APK is not 16 KiB aligned" }
+            $verify = & (Join-Path $env:JAVA_HOME "bin/java.exe") -jar "$buildTools/lib/apksigner.jar" verify --verbose --print-certs $signed 2>&1
+            if ($LASTEXITCODE -ne 0) { throw "apksigner verify failed" }
+            $cert = ($verify | Select-String -Pattern "certificate SHA-256 digest: ([0-9a-f]+)" | Select-Object -First 1).Matches.Groups[1].Value
+            if ($cert -ne $env:TERMA_ANDROID_SIGNING_CERT_SHA256) { throw "Unexpected Android signing certificate: $cert" }
+            if (-not ($verify -match "Verified using v2 scheme.*: true") -or -not ($verify -match "Verified using v3 scheme.*: true")) { throw "APK v2/v3 signature verification failed" }
+            if ($verify -match "Verified using v1 scheme.*: true") { throw "APK must not use v1 signing" }
+            if ($verify -match "Number of signers: (?!1\b)") { throw "APK must have exactly one signer" }
+            $badging = & "$buildTools/aapt.exe" dump badging $signed 2>&1
+            if (-not ($badging -match "package: name='com.zmide.terma' versionCode='$versionCode' versionName='$([regex]::Escape($version))'")) { throw "Unexpected APK package identity" }
+            if (-not ($badging -match "native-code: 'arm64-v8a'")) { throw "APK must contain only arm64-v8a" }
+            $entries = & $tar -tf $signed
+            if ($LASTEXITCODE -ne 0) { throw "Cannot inspect signed APK" }
+            if ($entries | Where-Object { $_ -match "^lib/(?!arm64-v8a/)" }) { throw "Unexpected APK native library directory" }
+            $runtimeText = ((& $tar -xOf $signed assets/runtime/package.json) -join "`n")
+            if ($LASTEXITCODE -ne 0) { throw "Missing embedded Android runtime metadata" }
+            $runtime = $runtimeText | ConvertFrom-Json
+            if ($runtime.version -ne $version -or [int]$runtime.releaseRevision -ne [int]$revision) { throw "Embedded Android runtime version mismatch" }
+            foreach ($required in @("assets/runtime/dist/server.js", "assets/runtime/frontend/dist/about.html", "assets/x11-licenses/delivery.json", "assets/x11-keyboard/manifest.json", "assets/licenses/FreeRDP-LICENSE.txt", "assets/licenses/OpenSSL-LICENSE.txt", "assets/licenses/Node-LICENSE.txt")) {
+              if (-not ($entries -contains $required)) { throw "APK is missing required asset: $required" }
+            }
+            node scripts/release-artifacts-check.js android release/android
+            if ($LASTEXITCODE -ne 0) { throw "Android artifact name check failed" }
+            $sha = (Get-FileHash $signed -Algorithm SHA256).Hash.ToLower()
+            Write-Host "Signed Android APK: $signed ($((Get-Item $signed).Length) bytes, SHA-256 $sha)"
+          } finally {
+            if (Test-Path $keystore) { Remove-Item -LiteralPath $keystore -Force -ErrorAction SilentlyContinue }
+          }
+
+      - name: Upload Android workflow artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Terma-android-arm64
+          overwrite: true
+          retention-days: 7
+          if-no-files-found: error
+          path: release/android/*.apk
+
   publish-release:
     name: Publish Release
     if: startsWith(github.ref, 'refs/tags/')
@@ -343,6 +508,7 @@ jobs:
       - macos
       - linux-source
       - fnos
+      - android
     runs-on: ubuntu-latest
     permissions:
       contents: write

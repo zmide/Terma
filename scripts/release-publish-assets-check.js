@@ -40,7 +40,7 @@ assert.match(
   /\n  regression:\n[\s\S]*?\n      - name: Run regression checks\n        run: npm run regression\n/,
   "release workflow must run the complete regression suite before packaging"
 );
-for (const job of ["windows", "linux", "macos", "linux-source", "fnos"]) {
+for (const job of ["windows", "linux", "macos", "linux-source", "fnos", "android"]) {
   assert.match(
     normalizedWorkflow,
     new RegExp(`\\n  ${job}:\\n    name:[^\\n]+\\n    needs: regression\\n`),
@@ -48,6 +48,15 @@ for (const job of ["windows", "linux", "macos", "linux-source", "fnos"]) {
   );
 }
 assert.match(normalizedWorkflow, /\n  fnos:\n[\s\S]*?uses: \.\/\.github\/workflows\/fnos\.yml/);
+assert.match(normalizedWorkflow, /\n  android:\n[\s\S]*?runs-on: windows-latest\n[\s\S]*?node android\/tools\/prepare-rdp\.cjs[\s\S]*?node android\/tools\/prepare-x11\.cjs --production[\s\S]*?node android\/tools\/stage-x11\.cjs[\s\S]*?:app:assembleRelease/, "Android packaging must prepare pinned native dependencies and build the release APK");
+assert.match(normalizedWorkflow, /\n  android:\n[\s\S]*?x11-build\/audit-packages\.py android\/app\/build\/outputs\/apk --release/, "Android packaging must audit the release APK");
+assert.match(normalizedWorkflow, /\n  android:\n[\s\S]*?secrets\.ANDROID_KEYSTORE_BASE64[\s\S]*?secrets\.ANDROID_KEYSTORE_PASSWORD[\s\S]*?secrets\.ANDROID_KEY_ALIAS[\s\S]*?secrets\.ANDROID_KEY_PASSWORD/, "Android packaging must use the protected signing secrets");
+assert.match(normalizedWorkflow, /\n  android:\n[\s\S]*?zipalign\.exe" -P 16 -f 4[\s\S]*?apksigner\.jar" sign[\s\S]*?zipalign\.exe" -c -P 16 4[\s\S]*?apksigner\.jar" verify[\s\S]*?TERMA_ANDROID_SIGNING_CERT_SHA256[\s\S]*?release-artifacts-check\.js android/, "Android packaging must sign, verify and validate the release APK");
+assert.match(normalizedWorkflow, /\n  android:\n[\s\S]*?name: Terma-android-arm64[\s\S]*?if-no-files-found: error[\s\S]*?path: release\/android\/\*\.apk/, "Android workflow artifact must be uploaded with the release prefix");
+assert.match(publishReleaseJob, /\n      - android\n/, "Release publication must wait for the Android package");
+assert.match(normalizedWorkflow, /\n  android:\n[\s\S]*?Invoke-WebRequest -Uri "https:\/\/dl\.google\.com\/android\/repository\/cmake-3\.31\.6-windows\.zip"[\s\S]*?TERMA_ANDROID_CMAKE_SHA256/, "Android toolchain must verify the pinned SDK CMake archive");
+assert.match(normalizedWorkflow, /\n  android:\n[\s\S]*?Invoke-WebRequest -Uri "https:\/\/github\.com\/fogtape\/nodejs-mobile\/releases\/download\/v24\.22\.1-0\/[^"]+"[\s\S]*?TERMA_NODE_MOBILE_SHA256/, "Android toolchain must verify the pinned Node.js Mobile archive");
+assert.match(normalizedWorkflow, /\n  android:\n[\s\S]*?secrets\.ANDROID_KEYSTORE_BASE64[\s\S]*?if \(Test-Path \$keystore\) \{ Remove-Item -LiteralPath \$keystore -Force/, "Android signing must remove the temporary keystore");
 assert.match(publishReleaseJob, /\n      - fnos\n/, "Release publication must wait for both fnOS architectures");
 const fnosWorkflow = fs.readFileSync(path.join(root, ".github/workflows/fnos.yml"), "utf8");
 assert.match(fnosWorkflow, /\n  workflow_call:/);
