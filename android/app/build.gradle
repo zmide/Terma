@@ -4,9 +4,13 @@ plugins {
     id "org.jetbrains.kotlin.plugin.compose"
 }
 
+def termaRdpCache = (System.getenv('TERMA_RDP_CACHE') ?: 'F:/tmp/cache/terma-rdp').replace('\\', '/')
+def termaRdpBuild = (System.getenv('TERMA_RDP_BUILD') ?: 'F:/tmp/build/terma-rdp').replace('\\', '/')
+
 android {
     namespace "com.zmide.terma"
     compileSdk 35
+    buildToolsVersion "35.0.1"
     ndkVersion "27.3.13750724"
     ndkPath "${System.getenv('TERMA_ANDROID_TOOLS_DIR') ?: 'F:/TermaAndroid'}/toolchains/android-ndk-r27d"
 
@@ -14,7 +18,7 @@ android {
         applicationId "com.zmide.terma"
         minSdk 26
         targetSdk 35
-        versionCode 1080600
+        versionCode 1080601
         versionName "1.8.6"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         ndk {
@@ -24,7 +28,9 @@ android {
         externalNativeBuild {
             cmake {
                 cppFlags "-std=c++20"
-                arguments "-DTERMA_NODE_ROOT=${System.getenv('TERMA_ANDROID_TOOLS_DIR') ?: 'F:/TermaAndroid'}/nodejs-mobile-24"
+                arguments "-DTERMA_NODE_ROOT=${System.getenv('TERMA_ANDROID_TOOLS_DIR') ?: 'F:/TermaAndroid'}/nodejs-mobile-24",
+                    "-DTERMA_RDP_CACHE=${termaRdpCache}",
+                    "-DTERMA_RDP_BUILD=${termaRdpBuild}"
             }
         }
     }

@@ -9,7 +9,10 @@ import zipfile
 root = pathlib.Path(sys.argv[1])
 PACKAGED_ABIS = ("arm64-v8a",)
 libraries = {"libXlorie.so", "libterma-x11-probe.so", "libterma-x11-engine.so"}
-for variant, filename in (("debug", "app-debug.apk"), ("release", "app-release-unsigned.apk")):
+release_only = "--release" in sys.argv[2:]
+variants = [("release", "app-release-unsigned.apk")] if release_only else [
+    ("debug", "app-debug.apk"), ("release", "app-release-unsigned.apk")]
+for variant, filename in variants:
     with zipfile.ZipFile(root / variant / filename) as archive:
         entries = archive.namelist()
         assert not any(pathlib.PurePosixPath(name).name in libraries - {"libterma-x11-engine.so"} for name in entries), variant
@@ -60,23 +63,24 @@ for variant, filename in (("debug", "app-debug.apk"), ("release", "app-release-u
                     assert b"Lcom/zmide/terma/X11PreviewActivity;" not in dex
                     assert b"Lcom/zmide/terma/X11SessionFixtureService;" not in dex
                     assert b"Lcom/zmide/terma/X11MissingEngineFixtureService;" not in dex
-with zipfile.ZipFile(root / "androidTest/debug/app-debug-androidTest.apk") as archive:
-    entries = set(archive.namelist())
-    for abi in PACKAGED_ABIS:
-        for library in libraries:
-            assert f"lib/{abi}/{library}" in entries, (abi, library)
-    assert not any(name.startswith("lib/x86_64/") for name in entries)
-    assert "assets/x11-licenses/source-manifest.json" in entries
-    assert "assets/x11-licenses/termux-x11/LICENSE" in entries
-    for project in ("bzip2", "libepoxy", "libfontenc", "libtirpc", "libx11", "libxau",
-                    "libxcvt", "libxdmcp", "libxfont", "libxkbfile", "libxshmfence",
-                    "libxtrans", "pixman", "xkbcomp", "xorgproto", "xserver"):
-        assert any(name.startswith(f"assets/x11-licenses/{project}/") for name in entries), project
+if not release_only:
+    with zipfile.ZipFile(root / "androidTest/debug/app-debug-androidTest.apk") as archive:
+        entries = set(archive.namelist())
+        for abi in PACKAGED_ABIS:
+            for library in libraries:
+                assert f"lib/{abi}/{library}" in entries, (abi, library)
+        assert not any(name.startswith("lib/x86_64/") for name in entries)
+        assert "assets/x11-licenses/source-manifest.json" in entries
+        assert "assets/x11-licenses/termux-x11/LICENSE" in entries
+        for project in ("bzip2", "libepoxy", "libfontenc", "libtirpc", "libx11", "libxau",
+                        "libxcvt", "libxdmcp", "libxfont", "libxkbfile", "libxshmfence",
+                        "libxtrans", "pixman", "xkbcomp", "xorgproto", "xserver"):
+            assert any(name.startswith(f"assets/x11-licenses/{project}/") for name in entries), project
 
-    assert "assets/x11-keyboard/manifest.json" in entries
-    assert "assets/x11-keyboard/rules/base" in entries
-    assert "assets/x11-keyboard/rules/evdev" in entries
-    assert any(name.startswith("assets/x11-keyboard/geometry/") for name in entries)
-    assert "assets/x11-licenses/xkeyboard-config/COPYING" in entries
+        assert "assets/x11-keyboard/manifest.json" in entries
+        assert "assets/x11-keyboard/rules/base" in entries
+        assert "assets/x11-keyboard/rules/evdev" in entries
+        assert any(name.startswith("assets/x11-keyboard/geometry/") for name in entries)
+        assert "assets/x11-licenses/xkeyboard-config/COPYING" in entries
 
 print("PASS X11 APK delivery: arm64-v8a audited engine, exact keyboard/license/source hashes; release excludes probes, debug hosts and x86_64")

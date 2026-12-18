@@ -259,7 +259,8 @@ async function main() {
     windows: ["Terma-1.2.3-windows-x64-installer.exe", "Terma-1.2.3-windows-x64-portable.exe"],
     linux: ["Terma-1.2.3-linux-x86_64.AppImage", "Terma-1.2.3-linux-amd64.deb", "Terma-1.2.3-linux-x86_64.rpm"],
     macos: ["Terma-1.2.3-macos-x64.dmg", "Terma-1.2.3-macos-arm64.dmg"],
-    "linux-source": ["Terma-1.2.3-linux-source-noarch.tar.gz"]
+    "linux-source": ["Terma-1.2.3-linux-source-noarch.tar.gz"],
+    android: ["Terma-1.2.3-android-arm64.apk"]
   };
   let mismatchedReleaseTagRejected = false;
   try {
@@ -277,7 +278,7 @@ async function main() {
   );
   ok(
     "GitHub Actions 在上传前校验产物名称",
-    ["windows", "linux", "macos", "linux-source"].every((platform) => releaseWorkflow.includes(`release-artifacts-check.js ${platform}`))
+    ["windows", "linux", "macos", "linux-source", "android"].every((platform) => releaseWorkflow.includes(`release-artifacts-check.js ${platform}`))
       && releaseWorkflow.includes("Terma-windows-x64")
       && releaseWorkflow.includes("Terma-linux-x64")
       && releaseWorkflow.includes("Terma-macos-x64-arm64")
@@ -290,6 +291,8 @@ async function main() {
       && releaseWorkflow.includes("Remove unused macOS blockmaps")
       && releaseWorkflow.includes("if-no-files-found: error")
       && releaseWorkflow.includes("Terma-linux-source-noarch")
+      && releaseWorkflow.includes("Terma-android-arm64")
+      && releaseWorkflow.includes("android/tools/prepare-x11.cjs --production")
   );
   const sftpBackend = read("src/sftp.ts");
   const sftpJobsSource = readSftpJobSource(root);

@@ -24,6 +24,8 @@
 
 ## v1.8.6
 
+<!-- terma-release-revision: 1 -->
+
 [English](#v1-8-6-english) · [简体中文](#v1-8-6-zh)
 
 <a id="v1-8-6-english"></a>

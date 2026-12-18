@@ -22,6 +22,7 @@ const llvm = path.join(ndk, "toolchains/llvm/prebuilt/windows-x86_64/bin");
 const python = process.env.TERMA_PYTHON || "C:/Users/junruo/AppData/Local/Programs/Python/Python312/python.exe";
 const patch = process.env.TERMA_PATCH || "C:/Program Files/Git/usr/bin/patch.exe";
 const vcvars = process.env.TERMA_VCVARS64 || "D:/VisualStudio/BuildTools/VC/Auxiliary/Build/vcvars64.bat";
+const archiveTar = path.join(process.env.SystemRoot || "C:/Windows", "System32/tar.exe");
 const slash = value => value.replaceAll("\\", "/");
 const git = args => capture("git", args).trim();
 
@@ -86,12 +87,14 @@ async function bison() {
   const directory = path.join(cache, "winflexbison-" + sources.bison.version);
   const executable = path.join(directory, "win_bison.exe");
   if (!fs.existsSync(executable)) {
-    const entries = capture("tar", ["-tf", archive]).trim().split(/\r?\n/);
+    // Windows bsdtar extracts the pinned zip regardless of Git's GNU tar on PATH.
+    const tar = fs.existsSync(archiveTar) ? archiveTar : "tar";
+    const entries = capture(tar, ["-tf", archive]).trim().split(/\r?\n/);
     if (entries.some(name => /^[\\/]/.test(name) || name.includes(":") ||
         name.replaceAll("\\", "/").split("/").includes("..")))
       throw Error("Bison archive contains an unsafe path");
     fs.mkdirSync(directory, {recursive:true});
-    run("tar", ["-xf", archive, "-C", directory]);
+    run(tar, ["-xf", archive, "-C", directory]);
   }
   if (!capture(executable, ["--version"]).startsWith("bison (GNU Bison) 3.8.2"))
     throw Error("Unexpected Bison executable");
