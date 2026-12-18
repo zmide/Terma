@@ -123,7 +123,7 @@ function paint(entry: Entry, part: SftpPart, state?: { kind: string; detail?: st
     }
     const expanded = !m.mobile || Boolean(m.mobileToolbarExpanded);
     const mount = entry.shell.querySelector<HTMLElement>('#sftpToolbarMount');
-    if (mount) mount.hidden = !expanded;
+    if (mount) mount.hidden = !expanded || (m.mobile && editing);
     content = h(Fragment, null, [
       h('div', { class: 'sftp-navigation-actions' }, [
         button('arrow-left', t('auto.history_back'), () => run('history', -1), { id: 'sftpHistoryBack', disabled: !m.historyBack }),

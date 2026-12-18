@@ -8,16 +8,18 @@ import type {WorkspaceLayoutNode} from '../workspace/workspace-layout-service';
 import {createLocalTerminalGroups} from './panel-terminal-model';
 import {createLocalTerminalSession, type LocalBridge, type LocalProfile} from './panel-terminal-session';
 import type {PanelTarget} from './PanelView';
+import {androidTerminalBridge} from './android-terminal-bridge';
 
 const text = (key: string) => tr(`terminal:panel.${key}`);
 export function createPanelTerminal(tabKey: string, changed: () => void) {
-  const bridge = window.termaDesktop as LocalBridge | undefined, available = typeof bridge?.startLocalTerminal === 'function';
+  const android = androidTerminalBridge();
+  const bridge = (window.termaDesktop as LocalBridge | undefined) || android, available = typeof bridge?.startLocalTerminal === 'function';
   const windows = bridge?.capabilities?.platform === 'win32', groups = createLocalTerminalGroups();
   const sessions = new Map<string, ReturnType<typeof createLocalTerminalSession>>();
   const container = document.createElement('div'); container.className = 'panel-terminal-workspace';
   let host: HTMLElement | null = null, disposed = false, initialized = false, failed = false;
   let cancelResize: (() => void) | null = null;
-  let listWidth = 180;
+  let listWidth = android && window.innerWidth <= 760 ? 36 : 180;
   let profiles: LocalProfile[] = [{id: windows ? 'powershell' : 'shell', label: windows ? 'PowerShell' : ''}];
   const profileLabel = (profile: LocalProfile) => profile.label || text('local_shell');
   const selected = () => sessions.get(groups.focused);
@@ -150,10 +152,12 @@ export function createPanelTerminal(tabKey: string, changed: () => void) {
     return Boolean(startButton && document.activeElement === startButton);
   }
   return {key: tabKey, controls, focus,
+    canSplit: () => available && !disposed && Boolean(selected()) && sessions.size < 12,
+    split(direction: 'row' | 'column') { create(selected()?.state.profile, direction); },
     sync(element: HTMLElement | null, _next: PanelTarget | null, visible = true) {
       host = element; for (const session of sessions.values()) session.theme();
       paint();
-      if (host && visible && available && !initialized) {
+      if (host && container.checkVisibility() && visible && available && !initialized) {
         initialized = true; create();
         void bridge!.localTerminalProfiles?.().then(result => {
           if (!disposed && Array.isArray(result) && result.length) {
@@ -170,6 +174,6 @@ export function createPanelTerminal(tabKey: string, changed: () => void) {
     dispose() {
       disposed = true; cancelResize?.(); render(null, container);
       for (const session of sessions.values()) void session.dispose().catch(() => console.warn('Local terminal cleanup failed'));
-      sessions.clear(); container.remove(); host = null;
+      sessions.clear(); android?.dispose(); container.remove(); host = null;
     }};
 }

@@ -1,6 +1,6 @@
 import { IncomingMessage, ServerResponse } from "node:http";
 import { URL } from "node:url";
-import { isFnosDistribution, assertDistributionListenSettings } from "../infrastructure/distribution-policy";
+import { isAndroidDistribution, isManagedAppDistribution, assertDistributionListenSettings } from "../infrastructure/distribution-policy";
 import { publicErrorBody } from "../public-error";
 
 interface StorageRouteDependencies {
@@ -34,9 +34,11 @@ export async function handleStorageRoutes(
 ): Promise<boolean> {
   const method = request.method || "GET";
   const desktopIntegration = dependencies.getDesktopIntegration();
-  if (isFnosDistribution() && ((method === "PUT" && pathname === "/api/desktop-settings")
+  if (isManagedAppDistribution() && ((method === "PUT" && pathname === "/api/desktop-settings")
     || pathname === "/api/storage/directories")) {
-    dependencies.sendJson(response, publicErrorBody("FNOS_STORAGE_MANAGED", "飞牛应用的数据目录由应用中心管理"), 403);
+    dependencies.sendJson(response, isAndroidDistribution()
+      ? publicErrorBody("ANDROID_STORAGE_MANAGED", "Android 应用的数据保存在应用私有目录中")
+      : publicErrorBody("FNOS_STORAGE_MANAGED", "飞牛应用的数据目录由应用中心管理"), 403);
     return true;
   }
 
@@ -146,6 +148,8 @@ export async function handleStorageRoutes(
       sftp_background_status_poll_interval_ms:data.sftp_background_status_poll_interval_ms ?? current.sftp_background_status_poll_interval_ms,
       vnc_local_image_poll_interval_ms:data.vnc_local_image_poll_interval_ms ?? current.vnc_local_image_poll_interval_ms,
       vnc_remote_image_poll_interval_ms:data.vnc_remote_image_poll_interval_ms ?? current.vnc_remote_image_poll_interval_ms,
+      host_performance_refresh_interval_ms:data.host_performance_refresh_interval_ms ?? current.host_performance_refresh_interval_ms,
+      host_performance_history_hours:data.host_performance_history_hours ?? current.host_performance_history_hours,
       listen_hosts:data.listen_hosts ?? current.listen_hosts,
       listen_port:data.listen_port ?? current.listen_port,
       sftp_recycle_bin_enabled:data.sftp_recycle_bin_enabled ?? current.sftp_recycle_bin_enabled,

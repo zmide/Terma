@@ -245,6 +245,13 @@
   justify-self: end;
 }
 
+.terma-download-unavailable {
+  justify-self: end;
+  color: var(--vp-c-text-3);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
 .terma-download-state,
 .terma-download-note {
   margin-top: 14px;

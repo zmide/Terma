@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="x11_fixture_waiting">等待中</string>
+    <string name="x11_fixture_active">已连接</string>
+    <string name="x11_fixture_stopped">已停止</string>
+    <string name="x11_fixture_failed">失败</string>
+</resources>

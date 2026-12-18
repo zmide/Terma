@@ -80,7 +80,7 @@ export function installSettingsViews(i18n: i18n, clearSftpDirectoryCache: () => 
   function viewScope(target: HTMLElement, inPane: <T>(action: () => T) => T | undefined, key?: string): SettingsViewPort {
     const storage = settingsServices.termaDesktopStorage;
     return {
-      settingsRoot: target, aboutI18n: i18n, tr, formatBytes,
+      settingsRoot: target, workspaceTabKey:key, aboutI18n: i18n, tr, formatBytes,
       get activeSettingsSection() { return settingsServices.termaSettingsNavigation.section; },
       get desktopSettings() { return storage.snapshot; },
       get runtimeSettings() { return runtimePreferences.snapshot; },

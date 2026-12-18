@@ -82,6 +82,27 @@ const refresh = createWorkspaceDataRefresh({
   await refresh.load({silent:true});
   assert.equal(refreshContext.renderWelcomeCount, 1, 'the welcome summary still updates on an unchanged silent refresh');
 
+  let releaseSecurityRead;
+  let securityState = {origin_protocol_check_enabled:true};
+  const guardedRefresh = createWorkspaceDataRefresh({
+    request: endpoint => endpoint === '/api/security'
+      ? new Promise(resolve => {releaseSecurityRead = resolve;}) : Promise.resolve([]),
+    readCurrent: () => ({connections:[],remoteProfiles:[],forwardTemplates:[],security:securityState}),
+    commit: snapshot => {securityState = snapshot.security;},
+    primaryView: () => 'settings', activeView: () => 'settings',
+    renderConnections() {}, renderWelcome() {}, renderForwards() {}, renderRunning() {}
+  });
+  const staleRead = guardedRefresh.load({silent:true});
+  const savedSecurity = {origin_protocol_check_enabled:false};
+  securityState = savedSecurity;
+  releaseSecurityRead({origin_protocol_check_enabled:true});
+  await staleRead;
+  assert.equal(securityState, savedSecurity, 'a background read cannot undo a newer security save');
+  const freshRead = guardedRefresh.load({silent:true});
+  releaseSecurityRead({origin_protocol_check_enabled:true});
+  await freshRead;
+  assert.equal(securityState.origin_protocol_check_enabled, true, 'a later fresh read still updates security');
+
   const vnc = {rfb:{}, connected:true, presentation:"viewer", screen:{isConnected:true}};
   assert.equal(hasActiveVncRendering([], false), false);
   assert.equal(hasActiveVncRendering([vnc], false), true, "a connected embedded VNC viewer must activate the render-performance guard");

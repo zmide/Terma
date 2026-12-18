@@ -141,7 +141,9 @@ export function createTerminalSurfaceService(port: TerminalSurfacePort) {
     const surface = port.surfaces.get(key);
     const mount = surface?.querySelector('#terminalToolbarMount');
     if (!key || !surface || !mount) return;
-    const toolbar = [...document.querySelectorAll<HTMLElement>('.terminal-toolbar[data-workspace-tab-key]')]
+    const toolbar = [...(view?.closest('.workspace-pane') || document).querySelectorAll<HTMLElement>('.terminal-toolbar[data-workspace-tab-key]')]
+      .find(element => element.dataset.workspaceTabKey === key)
+      || [...document.querySelectorAll<HTMLElement>('.terminal-toolbar[data-workspace-tab-key]')]
       .find(element => element.dataset.workspaceTabKey === key) || surface.querySelector<HTMLElement>('.terminal-toolbar');
     if (!toolbar) return;
     if (toolbar.parentElement !== mount) mount.appendChild(toolbar);

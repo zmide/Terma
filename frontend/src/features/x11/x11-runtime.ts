@@ -1,3 +1,4 @@
+import {onPageExit} from '@/shared/page-lifecycle';
 import {x11Services} from '@/features/x11/installed-services';
 import {terminalAuthentication} from '@/features/terminal/terminal-authentication-workspace';
 import {h} from 'vue';
@@ -91,7 +92,7 @@ export function installX11() {
   nextTerminal: (id, mode) => feature.terminal.change(id, mode, 'new'),
   nextStart: (id, mode) => feature.terminal.change(id, mode, 'next')
  });
- window.addEventListener('beforeunload', feature.dispose, {once: true});
+ onPageExit( feature.dispose);
 }
 
 

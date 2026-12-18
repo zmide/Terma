@@ -805,8 +805,15 @@ async function readRemoteDirectorySize(connectionId, remotePath) {
   };
 }
 
-async function makeRemoteDir(connectionId, remotePath) {
+async function makeRemoteDir(connectionId, remotePath, options: {exclusive?: boolean} = {}) {
   const connection = getSftpConnection(connectionId);
+  if (options.exclusive) {
+    const channel = await openSftpChannel(connectionId);
+    try {
+      await new Promise<void>((resolve, reject) => channel.mkdir(String(remotePath || ""), error => error ? reject(error) : resolve()));
+      return {ok:true};
+    } finally { channel.end(); }
+  }
   await runRemote(connection, `mkdir -p ${remotePathOperand(connection, remotePath)}`);
   return { ok: true };
 }

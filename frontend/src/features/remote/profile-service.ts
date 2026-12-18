@@ -45,15 +45,15 @@ export function createProfileEditorService(profile: RemoteProfile, draft: () => 
       return false;
     } finally {payload.password = ''; if (alive) {state.saving = false; paint();}}
   }
-  async function scan() {
+  async function scan({notifyEmpty = true}: {notifyEmpty?: boolean} = {}) {
     if (!alive || state.scanning) return {ports:state.ports};
     const version = ++scanVersion; state.scanning = true; paint();
     try {
-      const result = await call('/api/serial/ports') as {available?: boolean; error?: string; ports?: SerialPort[]};
+      const result = await call('/api/serial/ports', {method:'POST', body:'{}'}) as {available?: boolean; error?: string; ports?: SerialPort[]};
       if (!alive || version !== scanVersion) return {ports:[]};
       state.ports = Array.isArray(result.ports) ? result.ports.filter(item => typeof item.path === 'string') : [];
       if (!result.available) port.notify(result.error ? port.localize(result.error) : port.tr('remote:notifications.serial_unavailable'), 'error');
-      else if (!state.ports.length) port.notify(port.tr('remote:notifications.serial_none'), 'info');
+      else if (!state.ports.length && notifyEmpty) port.notify(port.tr('remote:notifications.serial_none'), 'info');
       return {ports:state.ports};
     } catch (error) {if (alive && version === scanVersion) port.notify(error instanceof Error ? error.message : port.tr('remote:notifications.serial_unavailable'), 'error'); return {ports:[]};}
     finally {if (alive && version === scanVersion) {state.scanning = false; paint();}}

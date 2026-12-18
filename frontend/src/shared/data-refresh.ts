@@ -58,11 +58,14 @@ export function createDataRefreshService(port: DataRefreshPort): DataRefreshServ
             ? Promise.resolve(current.security)
             : port.request<unknown>('/api/security').catch(() => current.security)
         ]);
+        const latest = port.readCurrent();
         const snapshot: AppDataSnapshot = {
           connections: connectionRows,
           remoteProfiles: remoteRows || [],
           forwardTemplates: templateRows || [],
-          security
+          // A settings save or explicit read can finish while this background
+          // request is in flight. Never replace that newer result with its old read.
+          security: latest.security === current.security ? security : latest.security
         };
         const changes: DataRefreshChanges = {
           connectionsChanged: changed(current.connections, snapshot.connections),

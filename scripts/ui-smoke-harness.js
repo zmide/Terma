@@ -42,7 +42,7 @@ function runElectron(environment) {
       stdio: "inherit",
       // SW_HIDE suppresses the first native ShowWindow on Windows. Startup
       // frame checks need the same first-show behavior as a normal app launch.
-      windowsHide: environment.TERMA_UI_SCENARIO !== "origin-protocol"
+      windowsHide: !["origin-protocol", "base"].includes(environment.TERMA_UI_SCENARIO)
     });
     let settled = false;
     const finish = callback => value => {

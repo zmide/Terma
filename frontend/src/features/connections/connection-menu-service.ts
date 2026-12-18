@@ -1,4 +1,5 @@
 import {connectionsServices} from '@/features/connections/installed-services';
+import {otherConnectionsEnabled} from '@/shared/browser-ui';
 import type { TerminalDisplayMenuAction } from '../terminal/TerminalDisplayMenuView';
 
 export interface ConnectionMenuPort {
@@ -23,24 +24,24 @@ export function createConnectionMenuService(port: ConnectionMenuPort) {
   function actions(id: number, remoteOpenActions?: TerminalDisplayMenuAction[]): TerminalDisplayMenuAction[] {
     const connection = port.connection(id);
     if (!connection) return [];
-    const remoteOpen = remoteOpenActions ?? port.remoteOpen(id);
+    const remoteOpen = otherConnectionsEnabled() ? remoteOpenActions ?? port.remoteOpen(id) : [];
     return [
       { key: 'sftp', label: port.tr('connections:actions.sftp_files'), icon: 'folder-open', run: () => port.sftp(id) },
       { key: 'dashboard', label: port.tr('connections:actions.server_dashboard'), icon: 'gauge', run: () => port.dashboard(id) },
       { key: 'health', label: port.tr('connections:actions.health_check'), icon: 'activity', run: () => port.health(id) },
-      {
+      ...(otherConnectionsEnabled() ? [{
         key: 'x11',
         label: port.tr(connection.x11_mode && connection.x11_mode !== 'off'
           ? 'connections:actions.x11_terminal_enabled'
           : 'connections:actions.x11_terminal'),
         icon: 'x11',
         children: () => port.x11(id)
-      },
+      }] : []),
       ...(remoteOpen.length ? [{
         key: 'open-remote', label: port.tr('connections:actions.open_other_connections'),
         icon: 'external-link', children: () => remoteOpen
       }] : []),
-      { key: 'create-remote', label: port.tr('connections:actions.generate_other_connections'), icon: 'plug-zap', children: () => port.remoteCreate(id) },
+      ...(otherConnectionsEnabled() ? [{ key: 'create-remote', label: port.tr('connections:actions.generate_other_connections'), icon: 'plug-zap', children: () => port.remoteCreate(id) }] : []),
       { separator: true, label: '' },
       { key: 'duplicate', label: port.tr('connections:actions.duplicate'), icon: 'copy', run: () => port.duplicate(id) },
       { key: 'edit', label: port.tr('connections:actions.edit'), icon: 'pencil', run: () => port.edit(id) },

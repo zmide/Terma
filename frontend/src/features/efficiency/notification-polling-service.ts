@@ -1,11 +1,12 @@
 import type { NotificationEvent } from './notification-event-service';
 import type { createNotificationStateService } from './notification-state-service';
+import type { NotificationId } from '../../../../src/shared/notification-id';
 
 interface NotificationPollingPort {
   request(path: string): Promise<unknown>;
   language(): string;
   handle(event: NotificationEvent): Promise<unknown>;
-  persist(id: number): void;
+  persist(id: NotificationId): void;
 }
 
 export function createNotificationPollingService(state: ReturnType<typeof createNotificationStateService>, port: NotificationPollingPort) {

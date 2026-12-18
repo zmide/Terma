@@ -209,6 +209,8 @@ import { installSftpPreviewWorkspace } from '@/features/files/sftp/preview-works
 import { installAceLocalization } from '@/features/files/sftp/editor-ace-localization';
 import { installPreviewModel } from '@/features/files/sftp/preview-model';
 import { createSftpConnectionService, type SftpConnectionStatus } from '@/features/files/sftp/connection-service';
+import {createSftpConnectTransport} from '@/features/files/sftp/connection-transport';
+import {termaApi} from '@/shared/api/client';
 import { sshAuthenticationFailure } from '@/features/connections/connection-credential-model';
 import { createSftpCredentialRepair, type SftpCredentialRepairPort } from '@/features/files/sftp/credential-repair';
 import { installSftpFileKind } from '@/features/files/sftp/file-kind';
@@ -322,14 +324,15 @@ installWorkspaceRefresh();
 installTerminalImagePasteService(createTerminalImagePastePort);
 installTerminalOutputFlowService(terminalOutputSessionIsFocused);
 installTerminalSessionCoreService({
-  openState:WebSocket.OPEN,closedState:WebSocket.CLOSED,storage:window.sessionStorage,crypto:globalThis.crypto,
+  openState:WebSocket.OPEN,connectingState:WebSocket.CONNECTING,closedState:WebSocket.CLOSED,
+  storage:window.sessionStorage,crypto:globalThis.crypto,
   updateStatus:terminalConnectionRuntime.updateTerminalConnectionStatus,
   connect:(_connection,key,options)=>{
     const session=terminalSessions.get(key);
     if(session)void terminalConnectionRuntime.connectTerminal(session.connection,key,options);
   }
 });
-installTerminalTransportService(terminalTransportPort);
+installTerminalTransportService({...terminalTransportPort, confirmHost:sshHostTrust.open});
 installTerminalConnectionService(terminalConnectionPort);
 installTerminalStartupState();
 installTerminalStartupWorkspace();
@@ -381,7 +384,7 @@ efficiencyServices.termaNotificationPolling = createNotificationPollingService(e
   handle:event=>handleNotificationEvent(event),
   persist: id => localStorage.setItem('lastNotificationId', String(id))
 });
-installOperations(events, seedRemoteConnectionForm, {
+installOperations(events, sshHostTrust.open, seedRemoteConnectionForm, {
   refresh: () => taskWorkspace.runtime.refresh(),
   open: event => taskWorkspace.runtime.open(event)
 });
@@ -480,7 +483,7 @@ installFileDeliveryRefresh();
 installSftpDialogs();
 installSftpMenuViews();
 const fileText: FileTransferPort['text'] = (key, values) => tr(key, values);
-const fileNotice = (message: string, level: 'info' | 'success' | 'error') => notify?.(message, level);
+const fileNotice = (message: string, level: 'info' | 'success' | 'error', options?: {replaceKey?: string; action?: Record<string, unknown>}) => notify?.(message, level, options);
 const sftpTransfers = createSftpTransferLifecycle({
   directories: {
     runtimes: () => sftpTabRuntimes.values(),
@@ -655,7 +658,14 @@ const sftpRepair = createSftpCredentialRepair({
   release: id => releaseQuickConnectionIfUnused(id),
   tr: fileText
 });
+const connectSftpTransport = createSftpConnectTransport({
+  socket: () => termaApi.openWebSocket('/ws/sftp-connect'),
+  name: id => currentConnection(id)?.name || '',
+  quickToken: quickConnectionRequestToken,
+  confirmHost: (challenge, signal) => sshHostTrust.open(challenge, signal)
+});
 const sftpConnection = createSftpConnectionService({
+  connectTimeoutMs:20 * 60_000,
   active: () => applicationState.activeTabKey,
   tab: sftpTab,
   keys: sftpTabKeys,
@@ -671,8 +681,9 @@ const sftpConnection = createSftpConnectionService({
   },
   remember: sftpViewState.remember,
   changed: paintSftpConnection,
-  request: (id, method, signal) => api(`/api/connections/${id}/sftp/session${method === 'DELETE' ? '?forget=1' : ''}`, {
-    method, signal, skipSftpConnect: true, ...(method === 'POST' ? {body:'{}'} : {})
+  request: (id, method, signal) => method === 'POST' ? connectSftpTransport(id, signal)
+    : api(`/api/connections/${id}/sftp/session${method === 'DELETE' ? '?forget=1' : ''}`, {
+    method, signal, skipSftpConnect: true
   }),
   authenticationFailure: sshAuthenticationFailure,
   repair: sftpRepair.repair,

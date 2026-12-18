@@ -9,6 +9,8 @@ import { createForwardGlobalService } from './forward-global-service';
 import type { Connection, ForwardPort, Template } from './forward-model';
 import { createForwardRuntime, type ForwardRuntimePort } from './forward-runtime';
 import { installForwardPages } from './ForwardPages';
+import {createForwardStartTransport} from './forward-start-transport';
+import type {SshHostTrustChallenge, SshHostTrustMode} from '../settings/ssh-host-trust-dialog-service';
 
 type View = 'forwards' | 'forward-manager';
 export type ForwardWorkspaceHost = Pick<ForwardPort, 'api' | 'tr' | 'connections' | 'templates' | 'groupName' | 'reload' | 'copy' | 'logs' | 'notify'>
@@ -89,11 +91,20 @@ export function createForwardWorkspace(host: ForwardWorkspaceHost, pages: (typeo
   return {managerSubtitle, openManager, openConnection, capture, renderRunning, find};
 }
 
-export function installForwardWorkspace(host: ForwardWorkspaceHost) {
+export function installForwardWorkspace(host: ForwardWorkspaceHost & {
+  confirmHost(challenge: SshHostTrustChallenge, signal: AbortSignal): Promise<SshHostTrustMode>;
+}) {
   const locale = () => document.documentElement.lang || 'zh-CN';
   const runtime = createForwardRuntime({...host, locale, lanHost: () => location.hostname});
+  const authentication = createForwardStartTransport({
+    api:host.api, connections:host.connections, owner:host.activeTab,
+    alive:owner => host.tabs().includes(owner as WorkspaceTab), events:window,
+    socket:() => new WebSocket(`${location.protocol === 'https:' ? 'wss:' : 'ws:'}//${location.host}/ws/forward-start`),
+    confirmHost:host.confirmHost
+  });
+  forwardsServices.termaForwardAuthentication = authentication;
   const common = {
-    api: host.api, tr: host.tr, connections: host.connections, reload: host.reload, notify: host.notify,
+    api: authentication.api, tr: host.tr, connections: host.connections, reload: host.reload, notify: host.notify,
     locale, copy: host.copy, logs: host.logs, access: runtime.openUrl, quality: runtime.quality
   };
   const repair: ForwardPort['repair'] = async (id, error) => {
@@ -132,6 +143,7 @@ export function installForwardWorkspace(host: ForwardWorkspaceHost) {
 
 
 export interface InstalledFeaturesForwardsForwardWorkspaceServices {
+  termaForwardAuthentication?: ReturnType<typeof createForwardStartTransport>;
   termaForwardWorkspace: ReturnType<typeof createForwardWorkspace>;
   termaForwardRuntime: ReturnType<typeof createForwardRuntime>;
   termaForwardActions: ReturnType<typeof createForwardActions>;

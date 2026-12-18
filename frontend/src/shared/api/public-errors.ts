@@ -125,6 +125,10 @@ export function installPublicErrors(port:PublicErrorPort) {
 
 export const localizedBackendPublicError=(...args:Parameters<ReturnType<typeof createPublicErrors>['message']>)=>sharedServices.termaPublicErrors.message(...args);
 export const apiErrorFromResponse=(...args:Parameters<ReturnType<typeof createPublicErrors>['fromResponse']>)=>sharedServices.termaPublicErrors.fromResponse(...args);
+export function apiErrorFromPayload(value: PublicErrorPayload, status = 0, connectionId = 0) {
+  const errors = sharedServices.termaPublicErrors;
+  return errors.create(value, errors.message(value, value.error), status, connectionId);
+}
 
 export interface InstalledSharedApiPublicErrorsServices {
   termaPublicErrors: ReturnType<typeof createPublicErrors>;

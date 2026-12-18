@@ -1,12 +1,16 @@
 import {errorMessage} from '../operations/operations-types';
 import type {Ask} from '../forwards/forward-service';
+import {createBatchAuthentication} from './batch-authentication';
 import {connectionSignature,dangerousCommand,exportRun,matchesRun,normalizeCommand,type BatchPort,type BatchScope,type BatchRun,type CommandTemplate} from './batch-model';
 export function createBatchService(port:BatchPort,scope:BatchScope,ask:Ask){
   const model={draft:{command:'',templateId:'',timeout:'60',selected:new Set<number>(port.selected()>0?[port.selected()]:[])},run:null as BatchRun|null,phase:'idle',error:'',errorKey:'',issue:null as unknown};
   let disposed=false,generation=0,changed=()=>{},socket:ReturnType<BatchPort['socket']>|null=null,off:(()=>void)[]=[];
+  const authentication=createBatchAuthentication(port,scope,()=>model.run,value=>{
+    if(!disposed&&socket&&model.run?.running)socket.send(JSON.stringify(value));
+  });
   const alive=()=>!disposed&&scope.valid(),active=()=>alive()&&scope.active(),t=(key:string,values?:Record<string,unknown>)=>port.tr('terminal:batch.'+key,values);
   const refresh=()=>{if(alive())changed();},busy=()=>model.phase==='preparing'||!!model.run?.running;
-  const cleanup=()=>{for(const remove of off)remove();off=[];const old=socket;socket=null;try{old?.close();}catch{/* Already closed. */}};
+  const cleanup=()=>{authentication.clear();for(const remove of off)remove();off=[];const old=socket;socket=null;try{old?.close();}catch{/* Already closed. */}};
   function invalidate(){if(model.run&&!matchesRun(model.draft,model.run))model.run.invalidated=true;}
   function change(key:'command'|'templateId'|'timeout',value:string){if(busy()||!alive())return;model.draft[key]=value;invalidate();refresh();}
   function select(id:number){if(busy()||!alive()||!port.connections().some(c=>c.id===id))return;model.draft.selected.has(id)?model.draft.selected.delete(id):model.draft.selected.add(id);invalidate();refresh();}
@@ -18,6 +22,8 @@ export function createBatchService(port:BatchPort,scope:BatchScope,ask:Ask){
   function receive(value:unknown,runId=model.run?.run_id){
     const run=model.run;if(!alive()||!run?.running||run.run_id!==runId||!value||typeof value!=='object')return;
     const message=value as Record<string,unknown>,id=Number(message.id),item=run.results[id];
+    if(authentication.handle(message))return;
+    if(message.type==='exit'&&item)authentication.clear(id);
     if(message.type==='ready')return;
     if(message.type==='meta'){const path=typeof message.log_path==='string'?message.log_path:'';if(path&&!path.startsWith('/')&&!path.includes('..')&&!/[\0\\:]/.test(path)&&path.length<4096){run.log_path=path;run.log_label=typeof message.log_label==='string'?message.log_label:'';}refresh();return;}
     if(message.type==='start'&&item){item.started=true;item.state='running';}
@@ -32,6 +38,7 @@ export function createBatchService(port:BatchPort,scope:BatchScope,ask:Ask){
     let command=normalizeCommand(model.draft.command);const timeout=Number(model.draft.timeout);
     model.error='';model.errorKey='';model.issue=null;
     if(!ids.length){model.errorKey='select_target_error';refresh();return false;}
+    if(ids.length>256){model.errorKey='invalid_input';refresh();return false;}
     if(!command.trim()){model.errorKey='enter_command_error';refresh();return false;}
     if(connections.some(c=>!c)||ids.some(id=>!Number.isSafeInteger(id)||id<=0)){model.errorKey='targets_changed';refresh();return false;}
     if(!Number.isFinite(timeout)||timeout<5||timeout>600||command.includes('\0')||new TextEncoder().encode(JSON.stringify({ids,command,timeout_ms:timeout*1000})).length>256*1024){model.errorKey='invalid_input';refresh();return false;}
@@ -43,7 +50,7 @@ export function createBatchService(port:BatchPort,scope:BatchScope,ask:Ask){
       else if(lines.length>1){const answer=await ask({title:()=>t('confirm_title'),message:()=>t('multiline_message',{count:lines.length}),choices:[{value:'yes',label:()=>t('continue')},{value:'',label:()=>port.tr('common:actions.cancel')}]});if(!current()||answer!=='yes')return false;}
       if(dangerousCommand(command)){const answer=await ask({title:()=>t('dangerous_title'),message:()=>t('dangerous_message'),choices:[{value:'yes',label:()=>t('continue_run'),danger:true},{value:'',label:()=>port.tr('common:actions.cancel')}]});if(!current()||answer!=='yes')return false;}
       if(!current())return false;
-      for(const id of ids){await port.api('/api/ssh/preflight',{method:'POST',body:JSON.stringify({connection_id:id})});if(!current())return false;}
+      for(const id of ids){await port.api('/api/ssh/preflight',{method:'POST',body:JSON.stringify({connection_id:id,terminal:true})});if(!current())return false;}
       model.draft.command=command;cleanup();
       const run:BatchRun={run_id:serial,ids:[...ids],command,timeout_ms:timeout*1000,started_at:new Date().toISOString(),finished_at:null,status:'running',running:true,invalidated:false,log_path:'',log_label:'',ok_count:0,failed_count:0,results:Object.fromEntries(connections.map(c=>[c!.id,{id:c!.id,name:c!.name,host:`${c!.ssh_user}@${c!.ssh_host}:${c!.ssh_port}`,output:'',ok:null,state:'pending',started:false,exit_code:null,error:'',issue:null,elapsed_ms:null}]))};
       model.run=run;model.phase='connecting';const ws=socket=port.socket();

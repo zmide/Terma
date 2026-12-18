@@ -1,3 +1,5 @@
+import {isAndroidDistribution} from "./infrastructure/distribution-policy";
+import {androidX11Authorization, androidX11Diagnostics} from "./infrastructure/android-x11-authorization";
 const fs = require("node:fs");
 const crypto = require("node:crypto");
 const os = require("node:os");
@@ -390,6 +392,7 @@ function xauthCookieFromOutput(output, displayNumber) {
 }
 
 function localX11Authorization(mode = "untrusted") {
+  if (isAndroidDistribution()) return androidX11Authorization(mode);
   const diagnostics = x11RuntimeDiagnostics();
   const endpoint = localX11Endpoint(diagnostics.display);
   const xauth = xauthExecutable();
@@ -452,7 +455,8 @@ function macDisplay() {
   return display;
 }
 
-function x11RuntimeDiagnostics() {
+function x11RuntimeDiagnostics(): any {
+  if (isAndroidDistribution()) return androidX11Diagnostics();
   const platform = process.platform;
   if (platform === "win32") {
     const display = String(process.env.DISPLAY || "").trim();

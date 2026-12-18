@@ -162,7 +162,7 @@ async function main() {
   const large=tarHeader("large",16*1024*1024+1,"x");await assert.rejects(transform(large),/too large/);
   const archive=path.join(temporaryRoot,"archive.tar.gz");fs.writeFileSync(archive,gzipSync(source));
   await normalizeDownloadedTarFilenames(archive,"gb18030");assert.equal(readTar(gunzipSync(fs.readFileSync(archive)))[1].name,longName);
-  const tar = spawnSync("tar",["-tf",archive]);
+  const tar = spawnSync("tar",["-tf",path.basename(archive)],{cwd:temporaryRoot});
   if (!tar.error || tar.error.code !== "ENOENT") {
     assert.equal(tar.status,0,`an independent TAR reader must accept UTF-8 PAX headers: ${tar.stderr}`);
     // Listing validates long paths and symlinks without needing Windows symlink privileges.

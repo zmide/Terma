@@ -4,9 +4,9 @@ const path = require("node:path");
 
 const { PUBLIC_DIR } = require("./config");
 const { PACKAGE_VERSION } = require("./services/app-metadata-service");
-const { authRequired, isAuthenticated, secureHeaders } = require("./security");
+const { authRequired, isAuthenticated, secureHeaders, workspaceConnectSources } = require("./security");
 const { send, sendJson } = require("./http-response");
-const { isFnosDistribution } = require("./infrastructure/distribution-policy");
+const { isFnosDistribution, distributionPolicy } = require("./infrastructure/distribution-policy");
 
 const VUE_DIST_DIR = path.resolve(__dirname, "../frontend/dist");
 const VUE_PAGE_CONFIGS = [
@@ -60,7 +60,7 @@ function loginPage() {
 }
 
 function mainAppContentSecurityPolicy(nonce) {
-  return `default-src 'self'; style-src 'self' 'nonce-${nonce}'; style-src-attr 'unsafe-inline'; script-src 'self'; script-src-attr 'unsafe-inline'; worker-src 'self' blob:; img-src 'self' data: blob:; connect-src 'self' ws: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`;
+  return `default-src 'self'; style-src 'self' 'nonce-${nonce}'; style-src-attr 'unsafe-inline'; script-src 'self'; script-src-attr 'unsafe-inline'; worker-src 'self' blob:; img-src 'self' data: blob:; connect-src ${workspaceConnectSources()}; object-src 'none'; base-uri 'self'; frame-ancestors 'none'`;
 }
 
 function loginContentSecurityPolicy() {
@@ -198,6 +198,7 @@ function serveStatic(req, res, pathname) {
   if (extension === ".html" && path.basename(file) === "index.html") {
     const nonce = crypto.randomBytes(18).toString("base64");
     body = Buffer.from(body.toString("utf8")
+      .replace("<html ", `<html data-terma-distribution="${distributionPolicy().distribution}" `)
       .replaceAll("__TERMA_CSP_NONCE__", nonce)
       .replaceAll("__TERMA_VERSION__", encodeURIComponent(PACKAGE_VERSION))
       .replaceAll("<!-- TERMA_ABOUT_VUE_ASSETS -->", aboutEmbedHtmlTags()), "utf8");

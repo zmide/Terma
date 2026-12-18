@@ -1,3 +1,4 @@
+import {onPageExit} from '@/shared/page-lifecycle';
 import {remoteServices} from '@/features/remote/installed-services';
 import {sharedServices} from '@/shared/installed-services';
 import {efficiencyServices} from '@/features/efficiency/installed-services';
@@ -64,9 +65,9 @@ export function installRemoteDesktopRuntime() {
       feature = undefined;
     }
   };
-  window.addEventListener('beforeunload', () => {
+  onPageExit( () => {
     feature = undefined;
-  }, {once: true});
+  });
 }
 
 

@@ -1,0 +1,7 @@
+{
+  global:
+    Java_com_zmide_terma_RdpProtocolFixture_*;
+    JNI_OnLoad;
+    JNI_OnUnload;
+  local: *;
+};

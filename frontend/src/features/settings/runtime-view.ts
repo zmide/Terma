@@ -62,7 +62,8 @@ function runtimeSettingsPanelView(scope: SettingsViewPort, listener: RuntimeList
                         defaultValue: "当前进程使用环境变量或启动参数覆盖监听配置。保存仍会写入配置文件，但重启时若继续传入覆盖项，将优先使用覆盖值。"
                     })])] : "", " ", data?.listen_locked ? [h("p", {
                     "class": "muted"
-                }, [scope.tr("settings:updates.fnos_listener_managed")])] : "", " ", h("fieldset", {
+                }, [scope.tr(data.distribution === 'android' ? "errors:backend.android_listen_managed"
+                    : "settings:updates.fnos_listener_managed")])] : "", " ", h("fieldset", {
                 class: 'runtime-host-fieldset', disabled
             }, [h("legend", {}, [scope.tr("settings:auto.listen_addresses", {
                         defaultValue: "监听地址（可多选）"

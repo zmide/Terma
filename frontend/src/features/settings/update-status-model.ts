@@ -62,6 +62,7 @@ export interface UpdateViewSnapshot {
   update: UpdateRecord | null;
   checking: boolean;
   fnos: boolean;
+  android?: boolean;
   releaseUrl: string;
   probe?: UpdateProbe | null;
   deferNotes?: boolean;
@@ -78,6 +79,18 @@ export type UpdateConfirmation = (message: string, title: string, confirm: strin
 
 export function updateReleaseIdentity(update: UpdateRecord | null) {
   return JSON.stringify([update?.latest_version, update?.republished_available, update?.release_revision]);
+}
+
+/** Version comparison alone cannot make a release installable on this device. */
+export function hasAvailableUpdate(update: UpdateRecord | null): boolean {
+  if (!(update?.update_available || update?.republished_available)) return false;
+  const download = update.download_status;
+  if (!download) return false;
+  if (download.managed_by === 'fnos') return true;
+  if (!download.selected_asset_name) return false;
+  if (Array.isArray(update.assets) && !update.assets.some(asset => asset.name === download.selected_asset_name)) return false;
+  return download.platform !== 'android' ||
+    (download.package_type === 'apk' && /\.apk$/i.test(download.selected_asset_name));
 }
 
 export function isVerifiedUpdatePackage(update: UpdateRecord, download: UpdateDownloadStatus): boolean {

@@ -59,6 +59,10 @@ async function removeTemporaryDirectory(directory) {
 
 async function main() {
   const executable = path.resolve(process.argv[2] || "");
+  const startupTimeout = Number(process.argv.find(argument => argument.startsWith("--startup-timeout-ms="))?.split("=")[1] || 30000);
+  if (!Number.isFinite(startupTimeout) || startupTimeout < 1000 || startupTimeout > 180000) {
+    throw new Error("启动超时必须在 1000 到 180000 毫秒之间");
+  }
   if (!process.argv.includes("--confirm-packaged-smoke")) {
     throw new Error("打包应用启动检查需要 --confirm-packaged-smoke");
   }
@@ -90,7 +94,7 @@ async function main() {
   child.stderr.on("data", chunk => output.push(chunk.toString()));
   try {
     const base = `http://127.0.0.1:${port}`;
-    const about = await waitForJson(`${base}/api/about`, child, output);
+    const about = await waitForJson(`${base}/api/about`, child, output, startupTimeout);
     const xserver = await waitForJson(`${base}/api/xserver`, child, output);
     const productName = about.product_name || about.name;
     if (productName !== "Terma") {
@@ -98,6 +102,10 @@ async function main() {
     }
     if (!Object.prototype.hasOwnProperty.call(xserver, "available")) {
       throw new Error(`包内 X Server 诊断异常：${JSON.stringify(xserver)}`);
+    }
+    if (process.argv.includes("--inspect-window")) {
+      console.log(`等待窗口人工检查：pid=${child.pid}，${base}`);
+      await new Promise(resolve => setTimeout(resolve, 45000));
     }
     const shutdownToken = fs.readFileSync(path.join(userData, "runtime", "data", "shutdown.token"), "utf8").trim();
     await fetch(`${base}/api/shutdown`, {

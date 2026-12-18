@@ -4,7 +4,7 @@ layout: home
 hero:
   name: Terma
   text: 远程连接工作台
-  tagline: 跨平台管理 SSH、终端、SFTP、传输同步、远程桌面与端口转发。
+  tagline: 跨平台管理 SSH、终端、SFTP、传输同步、远程桌面与端口转发，提供桌面端、Web、飞牛和 Android 客户端。
   image:
     src: /screenshots/desktop-terminal-sftp-split.png?v=20261127
     alt: Terma 终端与 SFTP 分屏工作区
@@ -42,6 +42,7 @@ Terma 面向需要频繁管理多台服务器的开发者和运维人员。先�
   <a href="/guide/security.html">安全边界</a>
   <a href="/guide/deployment.html">Web 部署</a>
   <a href="/guide/deployment.html#飞牛-fnos">飞牛 fnOS</a>
+  <a href="/guide/download.html">Android 客户端</a>
   <a href="/guide/faq.html">常见问题</a>
   <a href="https://github.com/zmide/Terma/issues">问题反馈</a>
 </div>

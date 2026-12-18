@@ -195,7 +195,7 @@ export function registerDesktopIntegrationActions(port: DesktopIntegrationAction
 export function installDesktopIntegrationService(port:DesktopIntegrationActionPort) {
   const service = sharedServices.termaDesktopIntegration = createDesktopIntegrationService(port);
   if (sharedServices.termaEventRegistry) registerDesktopIntegrationActions(port,service,sharedServices.termaEventRegistry);
-  window.addEventListener('beforeunload', service.dispose, {once:true});
+  window.addEventListener('pagehide', event => { if (!event.persisted) service.dispose(); });
 }
 
 

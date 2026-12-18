@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(terma_x11_load_probe)
+add_library(terma-x11-probe SHARED load-probe.cpp)
+target_compile_options(terma-x11-probe PRIVATE -Wall -Wextra -Werror -fvisibility=hidden)
+target_link_options(terma-x11-probe PRIVATE "-Wl,-z,max-page-size=16384")
+target_link_libraries(terma-x11-probe PRIVATE dl android)

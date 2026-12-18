@@ -115,6 +115,9 @@ function needsRebuild() {
 function releasePane(paneId: string, pane: HTMLElement) {
   tabResizeObservers.get(pane)?.disconnect();
   tabResizeObservers.delete(pane);
+  // Reparent the toolbar into the retained terminal surface before Vue releases
+  // the old pane chrome. The pane can already be detached from the document.
+  terminalServices.termaTerminalSurface?.park(pane.querySelector<HTMLElement>('#view-terminal'));
   const view = pane.querySelector<HTMLElement>('#view-sftp');
   const key = view?.dataset.sftpTabKey;
   if (view && key && workspaceFindPaneForTab(key)) filesServices.termaSftpPage?.preserveView(view, key);

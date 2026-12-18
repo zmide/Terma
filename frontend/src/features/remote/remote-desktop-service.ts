@@ -1,5 +1,5 @@
 import type { RemoteProfile } from './profile-model';
-import { vncServerReady } from './management-diagnostics';
+import { vncServerReady, xdmcpSessionBlocked } from './management-diagnostics';
 import {
   clientAvailability,
   normalizedVncClientMode,
@@ -106,10 +106,10 @@ export function createRemoteDesktopService(port: RemoteDesktopPort) {
       || serverState?.diagnostics_available === false
       || !vncServiceBlocked;
     const xdmcpDirectReady = profile.protocol !== 'xdmcp'
-      || Boolean(serverState?.ready_for_login)
+      || (!(item.native_android === true && xdmcpSessionBlocked(serverState)) && (Boolean(serverState?.ready_for_login)
       || serverState?.management_available === false
       || Boolean(serverState?.error)
-      || Boolean(endpointProbe.ok);
+      || Boolean(endpointProbe.ok)));
     const forceLaunchReady = availability.launchAllowed
       && xdmcpDirectReady
       && rdpEndpointReady

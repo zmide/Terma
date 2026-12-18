@@ -12,6 +12,7 @@ type EditorLabels = {
   language: string;
   automaticLanguage: string;
   wordWrap: string;
+  options: string;
   search: string;
   searchPrevious: string;
   searchNext: string;
@@ -120,12 +121,24 @@ function editorView(model: SftpEditorModel) {
         h('span', { id: 'sftpEditorStats' }, model.stats)
       ]),
       h('div', { class: 'sftp-editor-window-controls' }, [
+        h(TermaButton, {
+          id: 'sftpEditorOptionsToggle', class: 'icon-button sftp-editor-options-toggle',
+          type: 'button', title: labels.options, 'aria-label': labels.options,
+          'aria-expanded': 'false', 'aria-controls': 'sftpEditorControls sftpEditorOptions',
+          onClick: (event: MouseEvent) => {
+            const button = event.currentTarget as HTMLButtonElement;
+            const card = button.closest('.sftp-editor-modal');
+            const expanded = button.getAttribute('aria-expanded') !== 'true';
+            button.setAttribute('aria-expanded', String(expanded));
+            card?.classList.toggle('showing-options', expanded);
+          }
+        }, () => icon('settings')),
         iconButton('sftpEditorSearchToggle', labels.search, 'search'),
         iconButton('sftpEditorMinimize', labels.minimize, 'minus'),
         iconButton('sftpEditorFullscreen', labels.fullscreen, 'maximize'),
         iconButton('sftpEditorCloseTop', labels.close, 'x')
       ]),
-      h('div', { class: 'sftp-editor-controls' }, [
+      h('div', { id: 'sftpEditorControls', class: 'sftp-editor-controls' }, [
           selectField('sftpTextEncoding', labels.encoding, model.encodingOptions, model.encoding),
           selectField('sftpLineEnding', labels.lineEnding, model.lineEndingOptions, model.lineEnding),
           selectField('sftpEditorLanguage', labels.language, languageOptions, 'auto'),
@@ -136,7 +149,8 @@ function editorView(model: SftpEditorModel) {
           ])
       ])
     ]),
-    h('div', { id: 'sftpEditorWorkspace', class: 'sftp-editor-workspace' }, [
+    h('div', { class: 'sftp-editor-body' }, [
+      h('div', { id: 'sftpEditorWorkspace', class: 'sftp-editor-workspace' }, [
       h('div', { id: 'sftpEditorSearchBar', class: 'sftp-editor-search-bar', hidden: true }, [
         h('div', { class: 'sftp-editor-search-row' }, [
           iconButton('sftpEditorReplaceToggle', labels.toggleReplace, 'chevron-right'),
@@ -182,7 +196,7 @@ function editorView(model: SftpEditorModel) {
       }),
       h('div', { id: 'sftpDiffPreview', class: 'sftp-diff-preview', hidden: true })
     ]),
-    h('div', { class: 'sftp-editor-options' }, [
+      h('div', { id: 'sftpEditorOptions', class: 'sftp-editor-options' }, [
       h('label', { class: 'check-row' }, [
         h('input', { id: 'sftpBackupBeforeSave', type: 'checkbox', checked: true }),
         h('span', null, labels.backupBeforeSave)
@@ -198,6 +212,7 @@ function editorView(model: SftpEditorModel) {
           disabled: option.disabled
         }, option.label))),
         h('small', { id: 'sftpDiffHistoryCount' }, model.historyLoading ? labels.loadingBackups : labels.historyCount)
+      ])
       ])
     ]),
     h('div', { class: 'actions' }, [
@@ -319,6 +334,7 @@ function refreshLabels(owner: EditorOwner) {
   text('[data-editor-save-label]', labels.save);
   text('#sftpTextClose', labels.close);
   for (const [id, label] of Object.entries({
+    sftpEditorOptionsToggle: labels.options,
     sftpEditorSearchToggle: labels.search, sftpEditorSearchPrevious: labels.searchPrevious, sftpEditorSearchNext: labels.searchNext,
     sftpEditorReplaceToggle: labels.toggleReplace, sftpEditorSearchClose: labels.close, sftpEditorCloseTop: labels.close, sftpEditorMinimize: labels.minimize
   })) {

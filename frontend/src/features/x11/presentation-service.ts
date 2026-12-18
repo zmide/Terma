@@ -21,6 +21,7 @@ const reasonKeys: Record<string, string> = {
   desktop_xserver_authorization_required: 'reason_authorization_required',
   desktop_xserver_standalone_unavailable: 'standalone_backend_unavailable',
   xserver_ready: 'reason_xserver_ready',
+  android_x11_open_required: 'reason_android_x11_open_required',
   xserver_display_unavailable: 'reason_xserver_display_unavailable',
   xserver_installed_stopped: 'reason_xserver_installed_stopped',
   xserver_runtime_missing: 'reason_xserver_runtime_missing',

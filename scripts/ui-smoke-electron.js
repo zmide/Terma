@@ -1,4 +1,5 @@
 const {runTerminalDropUiScenario}=require('./terminal-drop-ui-scenario');
+const {installSshOperationUiFixture}=require('./ssh-operation-ui-fixture');
 const { app, BrowserWindow, clipboard, ipcMain, session } = require("electron");
 app.on('web-contents-created',(_event,contents)=>{
  const evaluate=contents.executeJavaScript.bind(contents);
@@ -155,7 +156,7 @@ app.whenReady().then(async () => {
     "settings","workspace-shell","operation-surfaces","quick","header","tasks","connections","remote","m7-transport","remote-graphics","remote-management",
     "terminal-persistence","terminal-settings","terminal-toolbar","terminal-zmodem","terminal-startup","terminal-transport",
     "terminal-viewport","sftp-vue","sftp-dialogs","sftp-editor","web-files","i18n-resources",
-    "notification-presentation","ui-interaction"
+    "notification-presentation","ui-interaction","managed-keys"
   ];
   const window = new BrowserWindow({
     show:false,
@@ -214,6 +215,9 @@ app.whenReady().then(async () => {
     })()`);
     if(bootstrap.phase!=='ready')throw new Error(`TypeScript bootstrap did not complete: ${bootstrap.phase}`);
     console.log("[ui-smoke] typed bootstrap ready");
+  if (process.env.TERMA_UI_SCENARIO === 'base') {
+    await window.webContents.executeJavaScript(`(${installSshOperationUiFixture.toString()})((...args)=>api(...args));true`);
+  }
   await window.webContents.executeJavaScript(`(()=>{if(!window.sendTerminalData&&window.termaTerminalInputActions)window.sendTerminalData=(...args)=>window.termaTerminalInputActions.sendTerminalData(...args);if(!window.focusTerminalSession&&window.termaTerminalPage)window.focusTerminalSession=(...args)=>window.termaTerminalPage.focusTerminalSession(...args);return null})()`);
   if(process.env.TERMA_UI_SCENARIO==='terminal-panel'){
     console.log(await runTerminalPanelUiScenario(window));
@@ -272,7 +276,11 @@ app.whenReady().then(async () => {
   if(['sftp-vue','sftp-dialogs','sftp-editor','m6-operations','m6-automations','m6-running','m6-forward-pages','m6-batch','m6-log-list','m6-log-reader','m6-exchange','m7-profile','m7-list','m7-management'].includes(process.env.TERMA_UI_SCENARIO)) {
     const scenario=process.env.TERMA_UI_SCENARIO==='m7-management'?runM7ManagementUiScenario:process.env.TERMA_UI_SCENARIO==='m7-list'?runM7ListUiScenario:process.env.TERMA_UI_SCENARIO==='m7-profile'?runM7ProfileUiScenario:process.env.TERMA_UI_SCENARIO==='m6-exchange'?runM6ExchangeUiScenario:process.env.TERMA_UI_SCENARIO==='m6-log-reader'?runM6LogReaderUiScenario:process.env.TERMA_UI_SCENARIO==='m6-log-list'?runM6LogListUiScenario:process.env.TERMA_UI_SCENARIO==='m6-batch'?runM6BatchUiScenario:process.env.TERMA_UI_SCENARIO==='m6-forward-pages'?runM6ForwardPagesUiScenario:process.env.TERMA_UI_SCENARIO==='m6-running'?runM6RunningUiScenario:process.env.TERMA_UI_SCENARIO==='m6-automations'?runM6AutomationsUiScenario:process.env.TERMA_UI_SCENARIO==='m6-operations'?runM6OperationsUiScenario:process.env.TERMA_UI_SCENARIO==='sftp-editor'?runSftpEditorBrowserScenario:process.env.TERMA_UI_SCENARIO==='sftp-dialogs'?runSftpDialogUiScenario:runSftpVueUiScenario;
     if(process.env.TERMA_UI_SCENARIO!=='m6-automations'||process.env.TERMA_AUTOMATIONS_VIEWPORT!=='mobile')console.log(await scenario(window,{viewport:'desktop'}));
-    const mobile=new BrowserWindow({show:false,width:390,height:844,webPreferences:{contextIsolation:true,backgroundThrottling:false,offscreen:true,preload:path.join(__dirname,'ui-smoke-preload.js')}});
+    // Profile fixtures finish with synthetic editor tabs. A fresh mobile case must
+    // not restore those desktop tabs over the form it is currently testing.
+    const mobile=new BrowserWindow({show:false,width:390,height:844,webPreferences:{contextIsolation:true,backgroundThrottling:false,offscreen:true,
+      ...(process.env.TERMA_UI_SCENARIO==='m7-profile'?{partition:'m7-profile-mobile'}:{}),
+      preload:path.join(__dirname,'ui-smoke-preload.js')}});
     mobile.webContents.on('console-message', details=>{if(['warning','error'].includes(details.level))errors.push(details.message);});
     try {await mobile.loadURL(url);await new Promise(resolve=>setTimeout(resolve,1200));console.log(await scenario(mobile,{viewport:'mobile'}));}
     finally {mobile.destroy();}
@@ -4347,7 +4355,7 @@ app.whenReady().then(async () => {
     }
     localStorage.removeItem('lastNotificationId');
     await pollNotifications();
-    const result = {replayed:replayed.length,cursor:window.termaNotificationState.state.lastId,initialized:window.termaNotificationState.state.cursorInitialized,stored:Number(localStorage.getItem('lastNotificationId')||0)};
+    const result = {replayed:replayed.length,cursor:String(window.termaNotificationState.state.lastId),initialized:window.termaNotificationState.state.cursorInitialized,stored:String(localStorage.getItem('lastNotificationId')||0)};
     notify = originalNotify;
     showDesktopNotification = originalDesktop;
     window.termaRuntimeSettingsModel.snapshot = window.termaRuntimeSettingsModel.normalize({

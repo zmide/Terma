@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <provider android:name="com.zmide.terma.ShareFixtureProvider"
+            android:authorities="com.zmide.terma.test.share"
+            android:exported="false" android:grantUriPermissions="true" />
+        <activity android:name="com.zmide.terma.ShareFixtureActivity"
+            android:exported="true" android:theme="@android:style/Theme.NoDisplay" />
+    </application>
+</manifest>

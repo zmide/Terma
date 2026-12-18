@@ -1,6 +1,7 @@
 const assert = require("node:assert/strict");
 const net = require("node:net");
 const { startSocksForward } = require("../dist/ssh2-client");
+const {readAtLeast, requestBytes} = require("./socks-test-helper");
 let stage = "初始化";
 let proxyServer = null;
 const watchdog = setTimeout(() => {
@@ -29,44 +30,6 @@ function close(server) {
       resolve();
     });
   });
-}
-
-function readAtLeast(socket, size, label) {
-  return new Promise((resolve, reject) => {
-    let body = Buffer.alloc(0);
-    const timer = setTimeout(() => onError(new Error(`${label} 等待 SOCKS5 数据超时，已收到 ${body.length}/${size} 字节`)), 3000);
-    const onData = chunk => {
-      body = Buffer.concat([body, chunk]);
-      if (body.length < size) return;
-      cleanup();
-      resolve(body);
-    };
-    const onError = error => {
-      cleanup();
-      reject(error);
-    };
-    const cleanup = () => {
-      clearTimeout(timer);
-      socket.off("data", onData);
-      socket.off("error", onError);
-    };
-    socket.on("data", onData);
-    socket.on("error", onError);
-  });
-}
-
-function requestBytes(addressType, target, port) {
-  let address;
-  if (addressType === 1) {
-    address = Buffer.from(target.split(".").map(Number));
-  } else if (addressType === 3) {
-    const body = Buffer.from(target, "utf8");
-    address = Buffer.concat([Buffer.from([body.length]), body]);
-  } else {
-    address = Buffer.alloc(16);
-    address[15] = 1;
-  }
-  return Buffer.concat([Buffer.from([5, 1, 0, addressType]), address, Buffer.from([port >> 8, port & 255])]);
 }
 
 async function proxyRoundTrip(proxyPort, addressType, target, targetPort, expectedAddress) {

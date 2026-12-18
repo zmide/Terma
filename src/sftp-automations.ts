@@ -373,7 +373,9 @@ function localTarget(root: string, relative: string) {
   // the path implementation matching the supplied root so those paths are
   // not accidentally resolved relative to the runner's working directory.
   const rootValue = String(root || "");
-  const pathApi = path.win32.isAbsolute(rootValue) ? path.win32 : path;
+  // win32.isAbsolute also accepts POSIX "/..." roots. Only explicit drive
+  // and UNC paths need the Windows implementation on a POSIX runtime.
+  const pathApi = /^[a-z]:[\\/]|^\\\\/i.test(rootValue) ? path.win32 : path;
   const rootAbsolute = pathApi.resolve(rootValue);
   const target = pathApi.resolve(rootAbsolute, String(relative || ""));
   const rel = pathApi.relative(rootAbsolute, target);

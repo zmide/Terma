@@ -15,7 +15,7 @@ assert.ok(fs.readFileSync(path.join(__dirname,'terminal-panel-content-ui-scenari
 const namespaces = ["common", "navigation", "settings", "connections", "terminal", "sftp", "tasks", "remote", "errors", "login"];
 
 function read(relative) {
-  return fs.readFileSync(path.join(root, relative), "utf8");
+  return fs.readFileSync(path.join(root, relative), "utf8").replace(/\r\n/g, "\n");
 }
 
 function flatten(value, prefix="", result=new Map()) {
@@ -63,6 +63,7 @@ for (const language of languages) {
 }
 assert.ok(read('scripts/m6-automations-ui-scenario.js').includes('date draft node focus and caret survive language switch'), 'automation date live-language coverage must remain available');
 assert.ok(read('scripts/m6-exchange-ui-scenario.js').includes('error language updates without losing the file'), 'private key error live-language coverage must remain available');
+assert.ok(read('scripts/sftp-transfer-ui-scenario.js').includes('preparation translates live and keeps focus and queue'), 'upload preparation must translate without losing its pending batch');
 
 function sourceLineAt(source, offset) {
   return source.slice(0, offset).split("\n").length;
@@ -892,7 +893,7 @@ for (const scenario of ["file-picker-language-switch", "connection-health-diagno
 const notificationSource = read("src/notifications.ts");
 assert.match(notificationSource, /function localizeNotificationEvent\(/);
 assert.match(notificationSource, /function normalizeNotificationLanguage\(/);
-assert.match(read("src/routes/system-routes.ts"), /listNotifications\(Number\(url\.searchParams\.get\("since"\).*language\)/s);
+assert.match(read("src/routes/system-routes.ts"), /listNotifications\(normalizeNotificationId\(url\.searchParams\.get\("since"\).*language\)/s);
 assert.match(read("frontend/src/features/efficiency/notification-polling-service.ts"), /\/api\/notifications\?since=.*&language=/);
 assert.match(read("desktop/main.js"), /\/api\/notifications\?since=.*&language=/);
 assert.match(read("desktop/main.js"), /Management interface: \$\{webUrl\}/);

@@ -10,6 +10,7 @@ interface ConnectionRuntime {
   state: { path: string; page: number };
 }
 export interface SftpConnectionPort {
+  connectTimeoutMs?: number;
   active(): string;
   tab(key: string): { id: number; kind?: string; connectionStatus?: string } | null;
   keys(id: number): string[];
@@ -108,7 +109,7 @@ export function createSftpConnectionService(port: SftpConnectionPort) {
     const revision = ++record.revision;
     record.observation++;
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 20000);
+    const timeout = setTimeout(() => controller.abort(), port.connectTimeoutMs || 20000);
     port.changed(id, 'connecting');
     const request = Promise.resolve().then(async () => {
       try {
@@ -124,6 +125,7 @@ export function createSftpConnectionService(port: SftpConnectionPort) {
         const message = (error as Error)?.name === 'AbortError'
           ? port.tr('sftp:auto.connection_timeout') : messageOf(error) || port.tr('sftp:auto.auto_reconnect_failed');
         port.changed(id, 'disconnected', message);
+        if ((error as {code?: string})?.code === 'SSH_INTERACTIVE_AUTH_CANCELLED') return false;
         if (id > 0 && !options.skipCredentialRepair && port.authenticationFailure(error)) {
           if (record.attempt?.promise === request) record.attempt = null;
           const intent = record.intent;

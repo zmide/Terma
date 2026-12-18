@@ -104,16 +104,16 @@ async function main() {
   });
   const xdmcpResponder = dgram.createSocket("udp4");
   let receivedXdmcpQuery = null;
+  let xdmcpReply = Buffer.from([0, 1, 0, 5, 0, 6, 0, 0, 0, 0, 0, 0]);
   xdmcpResponder.on("message", (message, remote) => {
     receivedXdmcpQuery = Buffer.from(message);
-    xdmcpResponder.send(Buffer.from([0, 1, 0, 5, 0, 0]), remote.port, remote.address);
+    xdmcpResponder.send(xdmcpReply, remote.port, remote.address);
   });
   await new Promise((resolve, reject) => {
     xdmcpResponder.once("error", reject);
     xdmcpResponder.bind(0, "127.0.0.1", resolve);
   });
   const xdmcpProbe = await probeXdmcpEndpoint("127.0.0.1", xdmcpResponder.address().port, 500);
-  xdmcpResponder.close();
   assert.deepEqual(receivedXdmcpQuery, xdmcpQueryPacket(), "XDMCP 降级探测必须发送标准 Query 数据包");
   assert.deepEqual(xdmcpProbe, {
     ok:true,
@@ -124,6 +124,22 @@ async function main() {
     raw_error:"",
     error:""
   });
+  try {
+    for (const reply of [
+      Buffer.from([0,1,0,5,0,0]), // A header without the required Willing fields is not success.
+      Buffer.from([0,1,0,5,0,6,0,0,0,0,0,0,0]),
+      Buffer.from([0,1,0,5,0,6,0,0,0,8,0,0]),
+      Buffer.alloc(8193)
+    ]) {
+      xdmcpReply = reply;
+      const malformed = await probeXdmcpEndpoint("127.0.0.1", xdmcpResponder.address().port, 500);
+      assert.equal(malformed.ok,false);
+      assert.equal(malformed.reason_code,reply.readUInt16BE(0) === 1 ? "xdmcp_response_invalid" : "xdmcp_version_unsupported");
+    }
+    xdmcpReply = Buffer.from([0,1,0,3,0,0]);
+    const unknown = await probeXdmcpEndpoint("127.0.0.1", xdmcpResponder.address().port, 500);
+    assert.equal(unknown.ok,false);assert.equal(unknown.reason_code,"xdmcp_opcode_unexpected");
+  } finally {xdmcpResponder.close();}
   const silentXdmcpResponder = dgram.createSocket("udp4");
   await new Promise((resolve, reject) => {
     silentXdmcpResponder.once("error", reject);

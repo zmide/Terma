@@ -24,6 +24,7 @@ export function createXServerService(port:X11Port){
   try{let d=await port.api('/api/xserver') as X11Diagnostics;if(!alive||!current())return false;
    if(d.authorization_required){if(!await hold(()=>port.desktopAuthorize())||!current())return false;d=await port.api('/api/xserver') as X11Diagnostics;}
    if(!current()||d.authorization_required||d.integration_available===false){port.notify(port.reason(d,t('common:x11.standalone_backend_unavailable')),'error');return false;}
+   if(d.native_android&&!d.available){port.notify(port.reason(d),'error');return false;}
    if(d.can_start&&!d.available){d=await port.api('/api/xserver',{method:'POST',body:'{}'}) as X11Diagnostics;if(!current())return false;}
    if(d.available)return true;return await hold(()=>port.ask({title:()=>t('common:x11.server_not_ready_title'),message:()=>t('common:x11.server_not_ready_confirm',{reason:port.reason(d)}),choices:[{value:'yes',label:()=>t('common:x11.continue_anyway')},{value:'',label:()=>t('common:actions.cancel')}]}))==='yes'&&current();
   }catch(e){port.notify(x11Error(e,t('common:x11.server_status_failed')),'error');return false;}

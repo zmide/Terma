@@ -5,9 +5,9 @@ type ReleaseAsset = { name: string; size?: number; digest?: string }
 type ReleaseInfo = { tag_name: string; name?: string; published_at?: string; assets?: ReleaseAsset[] }
 
 const repository = 'zmide/Terma'
-const fallbackTag = 'v1.8.1'
+const fallbackTag = 'v1.8.6'
 const channel = ref<'accelerated' | 'direct'>('accelerated')
-const platform = ref<'windows' | 'macos' | 'linux' | 'fnos'>('windows')
+const platform = ref<'windows' | 'macos' | 'linux' | 'fnos' | 'android'>('windows')
 const architecture = ref<'x64' | 'arm64'>('x64')
 const release = ref<ReleaseInfo>({ tag_name: fallbackTag, assets: [] })
 const loading = ref(true)
@@ -18,9 +18,15 @@ const platformOptions = [
   { value: 'macos', label: 'macOS' },
   { value: 'linux', label: 'Linux' },
   { value: 'fnos', label: '飞牛 fnOS' },
+  { value: 'android', label: 'Android' },
 ] as const
 
 const definitions = computed(() => {
+  if (platform.value === 'android') {
+    return [
+      { key: 'apk', label: '安装包（arm64）', extension: 'apk', filename: `Terma-${version.value}-android-arm64.apk` },
+    ]
+  }
   if (platform.value === 'windows') {
     return [
       { key: 'installer', label: '安装版', extension: 'exe', filename: `Terma-${version.value}-windows-x64-installer.exe` },
@@ -58,6 +64,10 @@ function assetByName(name: string) {
   return (release.value.assets || []).find(asset => asset?.name === name)
 }
 
+function hasAsset(name: string) {
+  return Boolean(assetByName(name)) || !(release.value.assets || []).length
+}
+
 function directUrl(name: string) {
   return `https://github.com/${repository}/releases/download/${releaseTag.value}/${encodeURIComponent(name)}`
 }
@@ -82,12 +92,14 @@ function setPlatform(value: typeof platform.value) {
 
 function onPlatformChange(event: Event) {
   const value = (event.target as HTMLSelectElement).value
-  if (value === 'windows' || value === 'macos' || value === 'linux' || value === 'fnos') setPlatform(value)
+  if (value === 'windows' || value === 'macos' || value === 'linux' || value === 'fnos' || value === 'android') setPlatform(value)
 }
 
 onMounted(async () => {
   const userAgent = navigator.userAgent.toLowerCase()
-  if (userAgent.includes('mac')) {
+  if (userAgent.includes('android')) {
+    platform.value = 'android'
+  } else if (userAgent.includes('mac')) {
     platform.value = 'macos'
     architecture.value = userAgent.includes('arm') ? 'arm64' : 'x64'
   } else if (userAgent.includes('linux')) {
@@ -154,15 +166,19 @@ onMounted(async () => {
       <strong>{{ item.label }}</strong>
       <code>{{ item.filename }}</code>
       <span>{{ formatSize(assetByName(item.filename)?.size) }}</span>
-      <a :href="assetUrl(item.filename)" target="_blank" rel="noopener" class="terma-download-action">下载</a>
+      <a v-if="hasAsset(item.filename)" :href="assetUrl(item.filename)" target="_blank" rel="noopener" class="terma-download-action">下载</a>
+      <span v-else class="terma-download-unavailable" title="当前版本未提供">未提供</span>
     </div>
     <div class="terma-download-row" role="row">
       <strong>校验文件</strong>
       <code>{{ checksumName }}</code>
       <span>{{ formatSize(assetByName(checksumName)?.size) }}</span>
-      <a :href="assetUrl(checksumName)" target="_blank" rel="noopener" class="terma-download-action">下载</a>
+      <a v-if="hasAsset(checksumName)" :href="assetUrl(checksumName)" target="_blank" rel="noopener" class="terma-download-action">下载</a>
+      <span v-else class="terma-download-unavailable" title="当前版本未提供">未提供</span>
     </div>
   </div>
+
+  <div v-if="platform === 'android'" class="terma-download-state">Android 客户端当前仅提供 arm64-v8a 安装包，适用于 Android 8 或更高版本。</div>
 
   <div class="terma-download-footer">
     <span>当前通道：{{ channelLabel }}。加速线路不可用时可切换到直连。</span>

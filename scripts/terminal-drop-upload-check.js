@@ -188,4 +188,111 @@ assert.match(desktop, /sourceTabKey:String\(payload\?\.sourceTabKey/);
 assert.match(css, /\.terminal-drop-overlay/);
 assert.match(css, /\.terminal-drop-hint/);
 
-console.log("终端拖入上传检查通过：目录跟踪、SFTP 登录身份提示、递归上传、内部复制、重名策略和拖入反馈");
+async function checkUploadPreparation() {
+  const { createSftpUploadService } = loadFrontendService('frontend/src/features/files/sftp/sftp-upload-service.ts');
+  const { createBrowserDropRuntime } = loadFrontendService('frontend/src/features/files/sftp/browser-drop-runtime.ts');
+  const files = Array.from({ length: 150 }, (_, index) => ({
+    file: { name: `file-${index}.txt`, size: 8, lastModified: 1 }, relativePath: `file-${index}.txt`
+  }));
+  const deferred = () => { let resolve; const promise = new Promise(done => { resolve = done; }); return { promise, resolve }; };
+  const fixture = () => {
+    const events = [], jobs = [];
+    let notices = 0, completed = false, valid = true;
+    const preparation = {
+      update: (stage, count, total) => events.push({ stage, count, total }),
+      complete: () => { completed = true; }
+    };
+    const port = {
+      key: 'upload', connectionId: 7, directory: '/target', concurrency: 3,
+      isCurrent: () => valid,
+      prepare: () => { notices++; events.push({ stage: 'notice' }); return preparation; },
+      api: async url => {
+        events.push({ url });
+        if (url.endsWith('/upload-plan')) return { items: [] };
+        if (url.endsWith('/upload-job')) return { id: `upload-${jobs.length}`, status: 'running' };
+        return { ok: true };
+      },
+      directories: async () => {}, choose: async () => 'rename', track: job => {
+        const existing = jobs.find(item => item.id === job.id);
+        if (existing) Object.assign(existing, job); else jobs.push(job);
+      },
+      jobs: () => jobs, refresh: async () => { events.push({ stage: 'refresh' }); return jobs; },
+      start() {}, clear() {}, failed: () => new Error('upload failed'),
+      upload: async (_url, _file, job) => {
+        assert.equal(jobs.length, 150, 'all jobs exist before the first body is sent');
+        assert.equal(completed, true, 'real tasks take over before file bodies are sent');
+        return { ...job, status: 'done' };
+      }
+    };
+    return { port, events, preparation, notices: () => notices, completed: () => completed, invalidate: () => { valid = false; } };
+  };
+  const service = createSftpUploadService(), f = fixture(), plan = deferred();
+  const originalApi = f.port.api;
+  f.port.api = async url => {
+    if (url.endsWith('/upload-plan')) await plan.promise;
+    return originalApi(url);
+  };
+  const pending = service.submit(f.port, files);
+  assert.equal(f.notices(), 1, 'preparation is visible while the first remote request is still pending');
+  assert.equal(f.events[0].stage, 'notice');
+  assert.equal(f.events[1].stage, 'checking');
+  assert.equal(await service.submit(f.port, files), false, 'duplicate drops do not enqueue another batch');
+  assert.equal(f.notices(), 1);
+  plan.resolve();
+  assert.equal(await pending, true);
+  const queueUpdates = f.events.filter(item => item.stage === 'queueing');
+  assert.deepEqual(queueUpdates.map(item => item.count), Array.from({ length: 151 }, (_, index) => index));
+  assert.ok(queueUpdates.every(item => item.total === 150));
+  assert.ok(f.events.findIndex(item => item.stage === 'refresh') > f.events.indexOf(queueUpdates.at(-1)));
+  assert.equal(f.completed(), true);
+
+  const failed = fixture();
+  failed.port.api = async url => {
+    if (url.endsWith('/upload-job') && failed.port.jobs().length === 3) throw new Error('queue failed');
+    failed.events.push({ url });
+    if (url.endsWith('/upload-plan')) return { items: [] };
+    return url.endsWith('/upload-job') ? { id: `created-${failed.port.jobs().length}` } : { ok: true };
+  };
+  await assert.rejects(service.submit(failed.port, files), /queue failed/);
+  assert.equal(failed.events.filter(item => item.url?.endsWith('/cancel')).length, 3, 'failed preparation reclaims already-created jobs');
+  assert.equal(failed.completed(), true, 'errors remove the persistent preparation notice');
+
+  const stale = fixture();
+  stale.port.track = job => { stale.port.jobs().push(job); stale.invalidate(); };
+  assert.equal(await service.submit(stale.port, files), false);
+  assert.equal(stale.events.filter(item => item.url?.endsWith('/cancel')).length, 1);
+  assert.equal(stale.completed(), true);
+
+  const cancelled = fixture();
+  cancelled.port.choose = async () => '';
+  assert.equal(await service.submit(cancelled.port, files), false);
+  assert.equal(cancelled.completed(), true);
+  assert.equal(cancelled.port.jobs().length, 0);
+
+  const dropped = fixture(), collection = deferred();
+  let options;
+  const drop = createBrowserDropRuntime({
+    internal: () => null, handoff: () => null, requests: () => [], nativeActive: () => false, platform: () => '', clearHandoff() {},
+    localPayload: () => null, payload: () => null, cancelLeave() {}, depth() {}, external() {},
+    tab: () => ({ key: 'upload', id: 7, kind: 'sftp' }), path: () => '/target', current: () => dropped.port.isCurrent,
+    prepare: dropped.port.prepare, collect: () => collection.promise,
+    upload: async (_files, _id, _path, value) => { options = value; },
+    notify: message => { throw new Error(message); }, text: key => key
+  });
+  const event = { dataTransfer: { types: ['Files'] }, preventDefault() {} };
+  const dropping = drop.drop(event, 'upload');
+  assert.equal(dropped.notices(), 1, 'external drop paints a notice before asynchronous file collection');
+  assert.equal(dropped.completed(), false);
+  collection.resolve(files);
+  await dropping;
+  assert.equal(options.preparation, dropped.preparation, 'collection and upload share one notice');
+  assert.equal(dropped.completed(), true);
+  options = undefined;
+  dropped.invalidate();
+  await drop.drop(event, 'upload');
+  assert.equal(options, undefined, 'stale drops cannot submit to a different destination');
+}
+
+checkUploadPreparation().then(() => {
+  console.log("终端拖入上传检查通过：目录跟踪、递归上传、150 文件即时准备反馈、排队进度及失败/过期回收");
+}).catch(error => { console.error(error); process.exitCode = 1; });

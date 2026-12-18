@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <!-- Lint 31.6 also examines this overlay before merging the main service declaration. -->
+        <service android:name=".RuntimeService" android:foregroundServiceType="specialUse" />
+        <service android:name=".X11ProcessFixtureService" android:exported="false"
+            android:process=":x11_preflight" android:stopWithTask="true" />
+        <service android:name=".X11SessionFixtureService" android:exported="false" android:process=":x11" />
+        <service android:name=".X11MissingEngineFixtureService" android:exported="false" android:process=":x11" />
+        <activity android:name=".X11PreviewActivity" android:exported="false"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize"
+            android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".RdpPreviewActivity" android:exported="false"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenLayout|screenSize|smallestScreenSize"
+            android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".SftpScheduleTestActivity" android:exported="false"
+            android:theme="@android:style/Theme.Material.Light.NoActionBar" />
+    </application>
+</manifest>

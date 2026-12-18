@@ -8,6 +8,7 @@ const { createNativeSftpDrag } = require("./native-sftp-drag");
 const { createRemoteClientAdapter } = require("./remote-clients");
 const { createXServerRuntime } = require("./xserver-runtime");
 const {createLocalTerminals} = require("./local-terminal");
+const { compareNotificationIds, newerNotificationId, normalizeNotificationId } = require("../dist/shared/notification-id");
 let localTerminals = null;
 const {
   runtimeRoot:desktopStorageRuntimeRoot,
@@ -2195,8 +2196,8 @@ async function pollDesktopNotifications() {
   const events = await fetchJson(`/api/notifications?since=${encodeURIComponent(desktopNotificationCursor)}&language=${encodeURIComponent(preferences.language)}`);
   if (!desktopNotificationCursorInitialized) {
     desktopNotificationCursor = Array.isArray(events)
-      ? events.reduce((latest, event) => Math.max(latest, Number(event?.id || 0)), 0)
-      : 0;
+      ? events.reduce((latest, event) => newerNotificationId(latest, event?.id), normalizeNotificationId(desktopNotificationCursor))
+      : normalizeNotificationId(desktopNotificationCursor);
     desktopNotificationCursorInitialized = true;
     return;
   }
@@ -2206,7 +2207,8 @@ async function pollDesktopNotifications() {
     : null;
   const background = desktopWindowIsBackground();
   for (const event of events) {
-    desktopNotificationCursor = Math.max(desktopNotificationCursor, Number(event?.id || 0));
+    if (compareNotificationIds(event?.id, desktopNotificationCursor) <= 0) continue;
+    desktopNotificationCursor = newerNotificationId(desktopNotificationCursor, event?.id);
     const allowed = event?.silent !== true
       && desktopNotificationAllowed(event, preferences)
       && !(event?.type === "update" && updateStatus?.update_ignored);

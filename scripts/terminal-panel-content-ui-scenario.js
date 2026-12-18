@@ -188,9 +188,9 @@ async function runPanelContentMatrix(driver) {
   await check(prefix+' clicking remote terminal focuses its content',`document.activeElement?.closest('[data-panel-content]')?.dataset.panelContent===
     document.querySelector('[data-panel-tab][aria-selected=true]')?.dataset.panelTab`);
   await click('[data-panel-tab][title="'+await execute("return tr('terminal:panel.performance')")+'"]');
-  await wait("document.querySelector('.panel-performance [data-panel-performance-status]')");
+  await wait("document.querySelector('.panel-performance')&&(document.querySelector('.panel-performance [data-panel-performance-status]')||document.querySelector('.panel-performance [data-panel-process]'))");
   await check(prefix+' SFTP performance targets the current connection',
-    "document.querySelector('.panel-performance [data-panel-performance-status]').textContent!==tr('terminal:panel.performance_saved_target')");
+    "!document.querySelector('.panel-performance').textContent.includes(tr('terminal:panel.performance_saved_target'))");
   await check(prefix+' clicking performance focuses its content',`document.activeElement?.closest('[data-panel-content]')?.dataset.panelContent===
     document.querySelector('[data-panel-tab][aria-selected=true]')?.dataset.panelTab`);
   await shot(prefix+'-sftp-terminal-context');

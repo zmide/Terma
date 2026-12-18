@@ -27,6 +27,7 @@ export type TerminalSessionCoreSession = {
 
 export type TerminalSessionCorePort = {
   openState: number;
+  connectingState?: number;
   closedState?: number;
   updateStatus?: (connection: TerminalSessionCoreConnection, key: string, state: string) => void;
   connect?: (connection: TerminalSessionCoreConnection, key: string, options: {auto: boolean}) => void;
@@ -79,6 +80,14 @@ export function createTerminalSessionCoreService(port: TerminalSessionCorePort =
       port.connect?.(connection, key, {auto: true});
     }, delay) as unknown as number;
     return true;
+  }
+
+  function resumeAutoReconnect(connection: TerminalSessionCoreConnection, key: string, session: TerminalSessionCoreSession) {
+    if (!supportsAutoReconnect(connection, session) || session.connectionPending || session.autoReconnectTimer) return false;
+    const state = session.socket?.readyState;
+    if (state === port.openState || state === (port.connectingState ?? 0)) return false;
+    session.autoReconnectAttempts = 0;
+    return scheduleAutoReconnect(connection, key, session);
   }
 
   function tokenForKey(key: string, enabled = true) {
@@ -163,6 +172,7 @@ export function createTerminalSessionCoreService(port: TerminalSessionCorePort =
     supportsAutoReconnect,
     cancelAutoReconnect,
     scheduleAutoReconnect,
+    resumeAutoReconnect,
     tokenForKey,
     forgetToken,
     prepareClose,

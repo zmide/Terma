@@ -10,6 +10,7 @@ const {terminalDirectoryFromPrompt,createTerminalDirectoryService} =
   loadFrontendService("frontend/src/features/terminal/terminal-directory-service.ts");
 
 async function main() {
+  await require("./android-local-terminal-check").checkAndroidLocalTerminals();
   const handles=new Map(), calls=[], events=[];
   const sender=new EventEmitter();sender.isDestroyed=()=>false;sender.send=(channel,value)=>events.push({channel,...value});
   const other=new EventEmitter();other.isDestroyed=()=>false;

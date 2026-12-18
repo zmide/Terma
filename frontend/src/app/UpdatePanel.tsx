@@ -5,7 +5,7 @@ import { TermaLink } from '@/shared/ui/TermaLink';
 import { settingsIcon as icon } from '@/features/settings/settings-icon';
 import { updateDownloadLinkRows, updateManualLinksAllowed } from '@/features/settings/update-link-model';
 import { nextReleaseNotesFrame, releaseNotesPlan, renderReleaseNotes, type ReleaseNoteEntry } from '@/features/settings/release-notes-model';
-import { isVerifiedUpdatePackage, selectedFnosUpdateAsset, type UpdateConfirmation, type UpdateRecord, type UpdateTranslate, type UpdateViewSnapshot } from '@/features/settings/update-status-model';
+import { hasAvailableUpdate, isVerifiedUpdatePackage, selectedFnosUpdateAsset, type UpdateConfirmation, type UpdateRecord, type UpdateTranslate, type UpdateViewSnapshot } from '@/features/settings/update-status-model';
 
 function text(value: unknown): string {
   return String(value ?? '');
@@ -205,16 +205,20 @@ export const UpdatePanel = defineComponent({
       const latestVersion = version(update.latest_version) || t('settings:auto.update_no_release');
       const republished = Boolean(update.republished_available);
       const releaseAvailable = Boolean(update.update_available || republished);
-      const currentDownload = releaseAvailable ? download.value : {};
+      const available = hasAvailableUpdate(update);
+      const unavailable = releaseAvailable && !available;
+      const currentDownload = available ? download.value : {
+        platform: download.value.platform, arch: download.value.arch
+      };
       const progress = Math.max(0, Math.min(100, Number(currentDownload.progress_percent || 0)));
       const checkedAt = date(update.checked_at, true) || t('settings:auto.update_not_checked');
       const publishedAt = date(update.published_at);
       const packageLabels: Record<string, string> = {
         portable: t('settings:auto.update_portable', { defaultValue: '便携版' }),
         installer: t('settings:auto.update_installer', { defaultValue: '安装版' }),
-        dmg: 'DMG', zip: 'ZIP', appimage: 'AppImage', deb: 'DEB', rpm: 'RPM'
+        dmg: 'DMG', zip: 'ZIP', appimage: 'AppImage', deb: 'DEB', rpm: 'RPM', apk: 'APK'
       };
-      const platformLabels: Record<string, string> = { win32: 'Windows', darwin: 'macOS', linux: 'Linux' };
+      const platformLabels: Record<string, string> = { win32: 'Windows', darwin: 'macOS', linux: 'Linux', android: 'Android' };
       const target = [
         platformLabels[text(currentDownload.platform)] || text(currentDownload.platform),
         text(currentDownload.arch),
@@ -235,7 +239,7 @@ export const UpdatePanel = defineComponent({
         ? t('settings:auto.update_parallel_speed')
         : sourceLabel
           ? `${sourceLabel}${sourceSpeed ? t('settings:updates.speed_suffix', { speed: sourceSpeed }) : ''}`
-          : releaseAvailable
+          : available
             ? t('settings:auto.select_fastest_route')
             : '';
       const statusLabel = currentDownload.state === 'downloading'
@@ -248,13 +252,13 @@ export const UpdatePanel = defineComponent({
           ? t('settings:auto.update_downloaded')
           : currentDownload.state === 'failed'
             ? t('settings:auto.update_failed')
-            : t(republished ? 'settings:auto.update_republished' : update.update_available ? 'settings:auto.update_available' : 'settings:auto.update_latest');
+            : t(unavailable ? 'settings:updates.platform_unavailable' : republished ? 'settings:auto.update_republished' : available ? 'settings:auto.update_available' : 'settings:auto.update_latest');
       const resourceName = releaseAvailable
         ? text(currentDownload.selected_asset_name || currentDownload.asset_name || t('settings:auto.update_no_asset'))
         : t('settings:auto.update_no_download', { defaultValue: '当前无需下载' });
       const downloadedCurrent = isVerifiedUpdatePackage(update, currentDownload);
       const checkError = props.snapshot.checkError;
-      const downloadError = releaseAvailable ? props.snapshot.downloadError : '';
+      const downloadError = available ? props.snapshot.downloadError : '';
       const actionPending = Boolean(props.snapshot.downloadActionPending);
       const openDirectory = currentDownload.can_open_directory ? (
         <TermaButton onClick={() => { void settingsServices.termaUpdateDownloads?.openDirectory(props.confirmAction); }}>{icon('folder-open')}<span>{t('settings:updates.open_download_directory')}</span></TermaButton>
@@ -269,36 +273,38 @@ export const UpdatePanel = defineComponent({
         if (currentDownload.package_type === 'portable') {
           downloadAction = <>{openDirectory || <span class="muted">{t('settings:updates.portable_ready_hint')}</span>}{redownload}</>;
         } else {
-          downloadAction = <>{currentDownload.can_open ? <TermaButton onClick={() => { void settingsServices.termaUpdateDownloads?.openPackage(props.confirmAction); }}>{icon('package-open')}<span>{t('settings:updates.open_verified_package')}</span></TermaButton> : null}{openDirectory || (!currentDownload.can_open ? <span class="muted">{t('settings:updates.installer_ready_hint')}</span> : null)}{redownload}</>;
+          downloadAction = <>{currentDownload.can_open ? <TermaButton onClick={() => { void settingsServices.termaUpdateDownloads?.openPackage(props.confirmAction); }}>{icon('package-open')}<span>{t(props.snapshot.android ? 'settings:updates.install_now' : 'settings:updates.open_verified_package')}</span></TermaButton> : null}{openDirectory || (!currentDownload.can_open ? <span class="muted">{t('settings:updates.installer_ready_hint')}</span> : null)}{redownload}</>;
         }
       } else if (releaseAvailable && currentDownload.state === 'downloading') {
         downloadAction = <TermaButton id="downloadUpdateBtn" disabled aria-busy="true">{icon('download')}<span>{t(currentDownload.phase === 'probing' ? 'settings:auto.update_speed_test' : currentDownload.phase === 'verifying' ? 'settings:auto.update_verify' : 'settings:auto.update_download')}</span></TermaButton>;
-      } else if (releaseAvailable) {
+      } else if (available) {
         downloadAction = <TermaButton id="downloadUpdateBtn" disabled={props.snapshot.checking || actionPending} aria-busy={actionPending ? 'true' : undefined} onClick={() => { void settingsServices.termaUpdateDownloads?.download(false, props.confirmAction); }}>
           {icon('download')}<span>{t(actionPending ? 'settings:auto.update_speed_testing' : currentDownload.state === 'failed' ? 'settings:updates.redownload_verify' : 'settings:auto.update_download_verify')}</span>
         </TermaButton>;
       }
       const statusError = props.snapshot.statusError;
-      const republishedNotice = republished ? <div class="warning">{t('settings:updates.republished_hint', { version: latestVersion })}</div> : null;
+      const republishedNotice = available && republished ? <div class="warning">{t('settings:updates.republished_hint', { version: latestVersion })}</div> : null;
 
       return (
         <div class="update-card">
           <div class="update-card-head"><strong>{t('settings:auto.github_release_updates')}</strong><span>{t('settings:auto.current_version', { version: currentVersion })}</span></div>
           <dl class="update-details">
-            <div><dt>{t('settings:updates.status')}</dt><dd><span class={['status-pill', currentDownload.state === 'failed' ? 'failed' : releaseAvailable ? 'reconnecting' : 'running']}>{statusLabel}</span><small>{t('settings:auto.last_checked', { status: checkedAt })}</small></dd></div>
+            <div><dt>{t('settings:updates.status')}</dt><dd><span class={['status-pill', currentDownload.state === 'failed' ? 'failed' : available ? 'reconnecting' : 'running']}>{statusLabel}</span><small>{t('settings:auto.last_checked', { status: checkedAt })}</small></dd></div>
             <div><dt>{t('settings:auto.latest_version')}</dt><dd><strong>{latestVersion}</strong>{publishedAt ? <small>{t('settings:auto.published_at', { date: publishedAt })}</small> : null}</dd></div>
             <div><dt>{t('settings:auto.asset')}</dt><dd><strong title={resourceName}>{resourceName}</strong>{target ? <small>{target}</small> : null}</dd></div>
             {sourceText ? <div><dt>{t('settings:auto.route')}</dt><dd><strong>{sourceText}</strong><small>{t('settings:auto.route_fallback')}</small></dd></div> : null}
-            <div><dt>{t('settings:auto.progress')}</dt><dd><strong>{progressText}</strong><div class="update-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(progress)}><i style={{ width: `${progress}%` }}></i></div></dd></div>
+            {available ? <div><dt>{t('settings:auto.progress')}</dt><dd><strong>{progressText}</strong><div class="update-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow={Math.round(progress)}><i style={{ width: `${progress}%` }}></i></div></dd></div> : null}
           </dl>
           {republishedNotice}
           {statusError ? <div class="warning">{statusError}</div> : null}
           {checkError ? <div class="warning">{checkError}</div> : null}
           {notes()}
           {downloadError ? <div class="warning">{t('settings:updates.download_failed_detail', { error: downloadError })}</div> : null}
+          {props.snapshot.android && releaseAvailable && !currentDownload.selected_asset_name
+            ? <p class="muted">{t('settings:updates.android_no_asset')}</p> : null}
           <div class="update-actions">{checkButton()}{downloadAction}{releaseLink()}</div>
           {manualDownloadLinks(text(download.value.download_asset_name))}
-          {update.update_available ? <>
+          {available ? <>
             <label class="check-row update-ignore-row"><input id="updateIgnoreCurrentVersion" type="checkbox" checked={ignoredVersion.value} disabled={props.snapshot.checking || props.snapshot.ignoreSaving} onChange={async (event: Event) => {
               const input = event.currentTarget as HTMLInputElement;
               const previous = ignoredVersion.value;

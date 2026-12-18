@@ -1,9 +1,11 @@
+import {onPageExit} from '@/shared/page-lifecycle';
 import {terminalServices} from '@/features/terminal/installed-services';
 import {sharedServices} from '@/shared/installed-services';
 import {remoteServices} from '@/features/remote/installed-services';
 import {workspaceServices} from '@/features/workspace/installed-services';
 import {normalizeTermaLanguage} from '@/shared/i18n/ui-phrase';
 import {createTerminalLogId} from '@/features/terminal/terminal-identity';
+import {downloadLink} from '@/shared/ui/browser-download';
 import {terminalLibraries} from '../terminal/terminal-libraries';
 import { createFtpService, type FtpPort } from './ftp-service';
 import { createRemoteTerminalService, type RemoteEngine, type RemoteSocket, type RemoteTerminalPort } from './terminal-service';
@@ -61,10 +63,7 @@ async function uploadFtp(port: FtpHost, id: number, path: string, file: File, si
 }
 
 function downloadFtp(id: number, path: string, name: string) {
-  const link = document.createElement('a');
-  link.href = `/api/remote-profiles/${id}/ftp/download?path=${encodeURIComponent(path)}&name=${encodeURIComponent(name)}`;
-  link.download = name;
-  link.click();
+  downloadLink(`/api/remote-profiles/${id}/ftp/download?path=${encodeURIComponent(path)}&name=${encodeURIComponent(name)}`, name);
 }
 
 function ftpService(host: FtpHost) {
@@ -112,11 +111,11 @@ export function installRemoteTransport() {
   window.addEventListener('terma:language-changed', refresh);
   const theme = new MutationObserver(() => { terminal?.theme(); refresh(); });
   theme.observe(document.documentElement, {attributes: true, attributeFilter: ['data-theme']});
-  window.addEventListener('beforeunload', () => {
+  onPageExit( () => {
     theme.disconnect();
     window.removeEventListener('terma:language-changed', refresh);
     ftp?.dispose(); terminal?.dispose();
-  }, {once: true});
+  });
 }
 
 

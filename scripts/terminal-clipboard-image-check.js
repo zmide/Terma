@@ -58,7 +58,7 @@ assert.match(clipboardServiceSource, /input:image/);
 assert.match(sshSource, /stdio: \["pipe", "pipe", "pipe"\]/);
 assert.match(sshSource, /x11Mode === "trusted"\) args\.push\("-Y"\)/);
 assert.match(sshSource, /x11Mode === "untrusted"\) args\.push\("-X"\)/);
-assert.match(ssh2Source, /channelOptions = \{x11:\{screen:authorization\.screen\}\}/);
+assert.match(ssh2Source, /channelOptions = \{x11:forwarding\.options\}/);
 
 function bytesFromPart(part) {
   if (part instanceof Uint8Array) return new Uint8Array(part);

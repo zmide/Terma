@@ -1,3 +1,4 @@
+import {onPageExit} from '@/shared/page-lifecycle';
 import {forwardsServices} from '@/features/forwards/installed-services';
 import {remoteServices} from '@/features/remote/installed-services';
 import {efficiencyServices} from '@/features/efficiency/installed-services';
@@ -100,7 +101,7 @@ export function installEfficiency(registry: EventRegistry) {
   };
   terminalPanel.install();
   registerPaletteActions(registry, () => get().palette);
-  window.addEventListener('beforeunload', () => {terminalPanel.dispose(); feature?.dispose();}, {once: true});
+  onPageExit( () => {terminalPanel.dispose(); feature?.dispose();});
 }
 
 

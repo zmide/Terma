@@ -10,6 +10,7 @@ import {dataExchangeServices} from '@/features/data-exchange/installed-services'
 import {logsServices} from '@/features/logs/installed-services';
 import {batchServices} from '@/features/batch/installed-services';
 import {settingsServices} from '@/features/settings/installed-services';
+import {cancelAiSettingsTab} from '@/features/settings/ai-settings-actions';
 import {sessionEfficiencyServices} from '@/features/session-efficiency/installed-services';
 import {terminalServices} from '@/features/terminal/installed-services';
 import {tr,rememberTermaRawUiPhrase} from '@/shared/i18n/workspace-bootstrap';
@@ -385,7 +386,7 @@ export const workspaceTabRuntimeHost = (files: Pick<FilePages, 'open' | 'release
   remoteTerminal:(id, key, title) => remoteServices.termaRemoteTransport.terminal.open(Number(id), false, key, title),
   ftp:(id, path, key) => remoteServices.termaRemoteTransport.ftp.open(Number(id), path, false, key),
   settings:key => settingsServices.termaSettingsViews?.open(false, key),
-  fallback:tab => setWorkspace(tab.title, tab.subtitle, tab.viewName, tab.key, false, tab.closable),
+  fallback:tab => setWorkspace(workspaceTabPresentation.title(tab), workspaceTabPresentation.subtitle(tab), tab.viewName, tab.key, false, tab.closable),
   viewed:key => efficiencyServices.termaTerminalActivity?.markViewed(key),
   rememberClosed:keys => sessionEfficiencyServices.termaSessionEfficiency?.history.remember(keys),
   releaseLocal:key => files.release([key]),
@@ -398,6 +399,8 @@ export const workspaceTabRuntimeHost = (files: Pick<FilePages, 'open' | 'release
   },
   releaseLog:key => logsServices.termaLogReader?.feature().release(key),
   releaseCommand:key => batchServices.termaBatch.dispose(key),
+  releaseForward:key => forwardsServices.termaForwardAuthentication?.cancelOwner(key),
+  releaseSettings:cancelAiSettingsTab,
   broadcast:() => efficiencyServices.termaTerminalBroadcast,
   stopBroadcast:() => stopTerminalBroadcast(),
   repaintBroadcast:repaintTerminalBroadcast,

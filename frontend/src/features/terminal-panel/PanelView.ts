@@ -21,21 +21,29 @@ export interface PanelViewPort {
   drag(event: PointerEvent, key: string): void;
   suppressClick(): boolean;
   tools(tab: PanelTab): VNodeChild;
+  canSplit(tab: PanelTab): boolean;
+  split(tab: PanelTab, direction: 'row' | 'column'): void;
 }
 
 export function paintPanel(host: HTMLElement, model: ReturnType<typeof createPanelModel>, port: PanelViewPort, region: PanelRegion = 'bottom') {
   const {state} = model, current = model.current(), t = port.text;
   const layout = projectPanelLayout(model.layout(region), current.tabs, port.visibleKinds()), panes = panelLayout.leaves(layout);
   const focused = panes.find(pane => pane.id === current.focusedPaneId) || panes[0];
+  const active = current.tabs.find(tab => tab.key === focused?.activeTabKey);
+  const localSplit = Boolean(active && port.canSplit(active));
+  const canSplit = localSplit || Boolean(focused && focused.tabs.length > 1);
+  const split = (direction: 'row' | 'column') => {
+    if (active && localSplit) port.split(active, direction);
+    else if (focused && focused.tabs.length > 1)
+      model.move(focused.activeTabKey, {paneId: focused.id, zone: direction === 'row' ? 'right' : 'bottom'});
+  };
   const button = (action: string, glyph: string, run: () => unknown, disabled = false, secondary = false) =>
     h(TermaButton, {class: ['icon-button', {'terminal-panel-action-secondary': secondary}], title: t(action), 'aria-label': t(action), 'data-panel-action': action,
       disabled, onClick: run}, () => icon(glyph));
   const extraActions = [
     ...(region === 'bottom' ? [{key: 'presets', glyph: 'layout-template', run: () => {state.presetsOpen = !state.presetsOpen; model.publish();}}] : []),
-    ...(region === 'bottom' ? [{key: 'split_horizontal', glyph: 'columns-2', disabled: !focused || focused.tabs.length <= 1,
-      run: () => {if (focused) model.move(focused.activeTabKey, {paneId: focused.id, zone: 'right'});}},
-    {key: 'split_vertical', glyph: 'rows-2', disabled: !focused || focused.tabs.length <= 1,
-      run: () => {if (focused) model.move(focused.activeTabKey, {paneId: focused.id, zone: 'bottom'});}}] : []),
+    ...(region === 'bottom' ? [{key: 'split_horizontal', glyph: 'columns-2', disabled: !canSplit, run: () => split('row')},
+    {key: 'split_vertical', glyph: 'rows-2', disabled: !canSplit, run: () => split('column')}] : []),
     {key: region === 'bottom' ? 'dock_right' : 'dock_bottom', glyph: region === 'bottom' ? 'panel-right' : 'panel-bottom', run: port.dock}
   ];
   const actions = () => h('div', {class: 'terminal-panel-header-actions'}, [
@@ -46,9 +54,10 @@ export function paintPanel(host: HTMLElement, model: ReturnType<typeof createPan
       }}, panes.map((pane, index) => h('option', {value: pane.id}, t('pane_number', {number: index + 1})))) : null,
     ...extraActions.map(action => button(action.key, action.glyph, action.run, action.disabled, true)),
     h(TermaButton, {class: 'icon-button terminal-panel-action-menu', title: t('more_actions'), 'aria-label': t('more_actions'),
-      'data-panel-action': 'more_actions', onClick: (event: MouseEvent) => showActionMenu(event, extraActions.map(action => ({
-        label: t(action.key), icon: action.glyph, disabled: action.disabled, run: action.run
-      })))}, () => icon('ellipsis')),
+      'data-panel-action': 'more_actions', onClick: (event: MouseEvent) => showActionMenu(event, [
+        ...extraActions.map(action => ({key: action.key, label: t(action.key), icon: action.glyph, disabled: action.disabled, run: action.run})),
+        {key: 'hide_panel', label: t('hide'), icon: 'x', run: port.toggle}
+      ])}, () => icon('ellipsis')),
     button(state.maximized && state.maximizedRegion === region ? 'restore' : 'maximize',
       state.maximized && state.maximizedRegion === region ? 'minimize-2' : 'maximize-2', () => {
         state.maximized = !(state.maximized && state.maximizedRegion === region); state.maximizedRegion = region; model.publish();

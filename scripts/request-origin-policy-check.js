@@ -30,13 +30,13 @@ function request(port, pathname, {method="GET", host="terma.example.test", origi
 }
 
 // No SSH target or commands are opened: this endpoint sends a ready frame only.
-function websocketAccepted(port,cookie,origin="https://terma.example.test",host="terma.example.test") {
+function websocketAccepted(port,cookie,origin="https://terma.example.test",host="terma.example.test",endpoint="/ws/batch-command") {
   return new Promise((resolve,reject)=>{
     const socket=net.connect(port,"127.0.0.1");let response="";let settled=false;
     const finish=value=>{if(settled)return;settled=true;socket.destroy();resolve(value);};
     socket.setTimeout(3000,()=>{socket.destroy();reject(new Error('WebSocket acceptance timed out'));});
     socket.on('connect',()=>socket.write([
-      'GET /ws/batch-command HTTP/1.1',`Host: ${host}`,'Upgrade: websocket','Connection: Upgrade',
+      `GET ${endpoint} HTTP/1.1`,`Host: ${host}`,'Upgrade: websocket','Connection: Upgrade',
       'Sec-WebSocket-Version: 13','Sec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==',`Origin: ${origin}`,
       ...(cookie?[`Cookie: ${cookie}`]:[]),'',''
     ].join('\r\n')));
@@ -237,6 +237,14 @@ async function main() {
     assert.equal(await websocketAccepted(port,null),false,"WebSockets still require login");
     assert.equal(await websocketAccepted(port,cookie,'https://evil.example.test'),false,"WebSockets still require the same host");
     assert.equal(await websocketAccepted(port,cookie,'https://terma.example.test:8443'),false,"WebSockets still require the same port");
+    for(const route of ["/ws/sftp-connect","/ws/forward-start"]) for(const [session,origin,host,expected] of [
+      [cookie,"https://terma.example.test","terma.example.test",true],
+      [null,"https://terma.example.test","terma.example.test",false],
+      [cookie,"https://evil.example.test","terma.example.test",false],
+      [cookie,"https://terma.example.test:8443","terma.example.test",false],
+      [cookie,"https://terma.example.test","evil.example.test",false]
+    ]) assert.equal(await websocketAccepted(port,session,origin,host,route),expected,
+      route+" must retain the shared Host, Origin, port and session checks");
     assert.equal((await request(port,"/api/connections",{cookie})).status,200);
     assert.equal((await request(port,"/api/connections")).status,401);
     for(const origin of ["https://evil.example.test","null","https://terma.example.test:8443"]){

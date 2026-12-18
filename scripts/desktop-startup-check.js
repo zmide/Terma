@@ -28,6 +28,7 @@ assert.match(desktopMainSource, /additionalData\?\.termaDisplaySession\s*\|\|\s*
 assert.match(desktopMainSource, /stdio:\s*\["ignore",\s*"ignore",\s*"ignore",\s*"ipc"\]/, "display clients must keep an IPC focus channel");
 assert.match(desktopMainSource, /function createStartupWindow\(/, "packaged startup must provide an immediate startup window");
 assert.match(desktopMainSource, /if \(!app\.isPackaged \|\| shouldStartInTray\(settings\)/, "the startup window must stay limited to packaged foreground launches");
+assert.match(desktopMainSource, /createStartupWindow\([\s\S]*?configureWindowsWindowIdentity\(window\)/, "the startup window must use the branded Windows app identity");
 assert.match(desktopMainSource, /await window\.webContents\.capturePage\(\);[\s\S]*?window\.show\(\);\s*await window\.webContents\.capturePage\(\);/, "the startup window must confirm hidden and visible frames before backend loading");
 assert.match(desktopMainSource, /mainWindow\.once\("show", closeStartupWindow\)/, "the splash must remain until the main window is shown");
 assert.match(
@@ -55,6 +56,7 @@ globalThis.__desktopStartupTestApi = {
   closeStartupWindow,
   createWindow,
   configureWindowsWindowIdentity,
+  configureWindowsShortcutIdentity,
   bringMainWindowToFront,
   showWindow,
   normalizeLinuxDisplaySession,
@@ -76,6 +78,11 @@ globalThis.__desktopStartupTestApi = {
   isWindowsPortable,
   desktopStartupFailurePresentation,
   desktopNotificationAllowed,
+  pollDesktopNotifications,
+  startDesktopNotificationBridge,
+  stopDesktopNotificationBridge,
+  getDesktopNotificationCursor: () => desktopNotificationCursor,
+  setDesktopNotificationFetch: handler => { globalThis.fetch = handler; },
   normalizeMainWindowTitle,
   userRuntimeRoot,
   legacyPackagedRoot,
@@ -111,6 +118,7 @@ function createHarness({
   persistSettings = true,
   singleInstanceLock = true,
   prepareFilesystem = null,
+  startupIconError = null,
   startupLoadError = null,
   manualStartupPaint = false,
   startupFrameError = null,
@@ -133,6 +141,8 @@ function createHarness({
     processEvents: new Map(),
     appFocusCalls: [],
     appUserModelIds: [],
+    shortcutWrites: [],
+    shortcuts: new Map(),
     applicationMenus: [],
     ipcListeners: new Map(),
     ipcHandlers: new Map(),
@@ -336,7 +346,19 @@ function createHarness({
     nativeImage: {},
     nativeTheme: {shouldUseDarkColors:darkTheme},
     screen: {},
-    shell: { openExternal() {} }
+    shell: {
+      openExternal() {},
+      readShortcutLink(shortcutPath) {
+        if (!state.shortcuts.has(shortcutPath)) throw new Error("fixture shortcut not found");
+        return state.shortcuts.get(shortcutPath);
+      },
+      writeShortcutLink(shortcutPath, operation, details) {
+        state.shortcutWrites.push({shortcutPath, operation, details});
+        state.shortcuts.set(shortcutPath, details);
+        fs.writeFileSync(shortcutPath, "fixture shortcut");
+        return true;
+      }
+    }
   };
 
   const context = vm.createContext({
@@ -349,6 +371,7 @@ function createHarness({
       if (timer) timer.cancelled = true;
     },
     setInterval,
+    fetch: async () => { throw new Error("unexpected desktop startup fixture fetch"); },
     setImmediate,
     setTimeout: (handler, delay) => {
       state.scheduledTimeouts.push({handler, delay, cancelled:false});
@@ -366,7 +389,13 @@ function createHarness({
     require(id) {
       if (id === "electron") return electron;
       if (id === "node:crypto") return { ...require("node:crypto"), randomBytes: size => Buffer.alloc(size, 0x5a) };
-      if (id === "node:fs") return fs;
+      if (id === "node:fs") return startupIconError ? {
+        ...fs,
+        readFileSync(file, ...args) {
+          if (file === path.join(root, "desktop", "assets", "icon.png")) throw startupIconError;
+          return fs.readFileSync(file, ...args);
+        }
+      } : fs;
       if (id === "node:path") return path;
       if (id === "node:child_process") return {
         spawn: (command, args, options) => {
@@ -428,6 +457,7 @@ function createHarness({
       };
       if (id === "./storage-migration") return require(path.join(root, "desktop", "storage-migration.js"));
       if (id === "./download-names") return require(path.join(root, "desktop", "download-names.js"));
+      if (id === "../dist/shared/notification-id") return require(path.join(root, "dist", "shared", "notification-id.js"));
       throw new Error(`unexpected require in desktop startup check: ${id}`);
     }
   });
@@ -486,6 +516,45 @@ check("Windows source and packaged windows keep distinct branded identities and 
   }
 });
 
+check("Windows notification shortcuts keep the Terma icon without changing unrelated or portable shortcuts", () => {
+  for (const isPackaged of [false, true]) {
+    const {api, state} = createHarness({isPackaged});
+    const shortcutPath = path.join(state.temporaryRoot, "appData", "Microsoft", "Windows", "Start Menu", "Programs",
+      isPackaged ? "Terma.lnk" : "Electron.lnk");
+    api.configureWindowsShortcutIdentity();
+    assert.equal(state.shortcutWrites.length, isPackaged ? 0 : 1);
+    const appId = state.appUserModelIds.at(-1);
+    fs.mkdirSync(path.dirname(shortcutPath), {recursive:true});
+    fs.writeFileSync(shortcutPath, "fixture shortcut");
+    state.shortcuts.set(shortcutPath, {target:state.execPath, appUserModelId:appId, args:"--keep-existing"});
+    api.configureWindowsShortcutIdentity();
+    const write = state.shortcutWrites.at(-1);
+    assert.equal(write.operation, "update");
+    assert.equal(write.details.icon, isPackaged ? state.execPath : path.join(root, "desktop", "assets", "icon.ico"));
+    assert.equal(write.details.appUserModelId, appId);
+    assert.equal(write.details.cwd, path.dirname(state.execPath));
+    assert.equal(write.details.args, isPackaged ? "--keep-existing" : `"${root}"`);
+    assert.equal(write.details.toastActivatorClsid, "{75F75A3C-FD87-47D7-B50D-15D5C636B26E}");
+    const writeCount = state.shortcutWrites.length;
+    for (const target of [
+      {target:path.join(state.temporaryRoot, "other.exe"), appUserModelId:appId},
+      {target:state.execPath, appUserModelId:"another.application"}
+    ]) {
+      state.shortcuts.set(shortcutPath, target);
+      api.configureWindowsShortcutIdentity();
+      assert.equal(state.shortcutWrites.length, writeCount, "another application's shortcut must be preserved");
+    }
+  }
+  for (const options of [
+    {platform:"linux"}, {platform:"darwin"},
+    {env:{PORTABLE_EXECUTABLE_DIR:path.join(os.tmpdir(), "portable")}}
+  ]) {
+    const {api, state} = createHarness(options);
+    api.configureWindowsShortcutIdentity();
+    assert.equal(state.shortcutWrites.length, 0);
+  }
+});
+
 check("Local terminal IPC accepts only the trusted desktop main frame", () => {
   const {api, state} = createHarness();
   api.setWebUrl("http://127.0.0.1:8099");
@@ -540,12 +609,34 @@ check("Packaged startup window waits for rendered content before becoming visibl
   assert.equal(window.options.show, false);
   assert.equal(window.options.title, "Terma");
   assert.equal(window.options.skipTaskbar, false);
+  assert.equal(window.options.icon, path.join(root, "desktop", "assets", "icon.ico"));
+  assert.equal(window.appDetails.appId, "com.zmide.terma");
+  assert.equal(window.appDetails.appIconPath, state.execPath);
+  assert.equal(window.appDetails.appIconIndex, 0);
+  assert.equal(window.appDetails.relaunchDisplayName, "Terma");
   assert.equal(window.visible, false);
   assert.equal(window.showCount, 0);
   assert.match(window.loadedUrl, /^data:text\/html/);
+  const html = decodeURIComponent(String(window.loadedUrl).split(",", 2)[1] || "");
+  const embeddedIcon = html.match(/<img\b[^>]*\bsrc="data:image\/png;base64,([^"]+)"/);
+  assert.ok(embeddedIcon, "the first startup frame must contain the bundled Terma image");
+  assert.deepEqual(
+    Buffer.from(embeddedIcon[1], "base64"),
+    fs.readFileSync(path.join(root, "desktop", "assets", "icon.png")),
+    "startup branding must use the same Terma image as the application"
+  );
+  assert.doesNotMatch(html, /<div class="mark">T<\/div>/);
   assert.equal(window.onceHandlers.has("ready-to-show"), false, "an early ready-to-show must not reveal a blank frame");
   assert.equal(window.options.webPreferences.backgroundThrottling, false);
   assert.equal(state.windows.length, 1);
+});
+
+check("Missing startup branding does not prevent the application from starting", () => {
+  const { api, state } = createHarness({startupIconError:new Error("fixture missing startup icon")});
+  assert.equal(api.createStartupWindow({startMinimizedToTray:false}), null);
+  assert.equal(state.windows.length, 0);
+  api.createWindow();
+  assert.equal(state.windows.length, 1, "the main window must remain available when the splash cannot load");
 });
 
 check("Packaged startup window follows the persisted interface language", () => {
@@ -1214,7 +1305,69 @@ async function checkStartupPaintGate() {
   console.log("PASS Source and tray-only launches skip the splash without a startup delay");
 }
 
-checkStartupPaintGate().then(() => {
+async function checkDesktopNotificationPolling() {
+  const { api, state } = createHarness();
+  api.initializeDesktopSettingsFile();
+  api.setWebUrl("http://127.0.0.1:64999");
+  api.createWindow();
+  const window = state.windows[0];
+  const sent = [], since = [];
+  window.webContents.send = (channel, data) => sent.push({ channel, data });
+  window.isVisible = () => true;
+  window.isFocused = () => true;
+  window.isMinimized = () => false;
+  let events = [{ id:"179999999999999991", title:"existing" }, { id:"179999999999999990", title:"older" }];
+  api.setDesktopNotificationFetch(async url => {
+    const parsed = new URL(url);
+    if (parsed.pathname === "/api/notifications") {
+      since.push(parsed.searchParams.get("since"));
+      return { ok:true, json:async () => events };
+    }
+    if (parsed.pathname === "/api/security") return { ok:true, json:async () => ({ notification_mode:"on" }) };
+    if (parsed.pathname === "/api/runtime-settings") return { ok:true, json:async () => ({ saved:{ language:"zh-CN", notification_display:{} } }) };
+    throw new Error(`unexpected desktop notification fixture request: ${parsed.pathname}`);
+  });
+  await api.pollDesktopNotifications();
+  assert.equal(api.getDesktopNotificationCursor(), "179999999999999991");
+  assert.equal(sent.length, 0, "baseline must not replay old notifications");
+  assert.equal(since.at(-1), "0");
+  events = [{ id:"179999999999999990", title:"older" }, { id:"179999999999999992", title:"new" }, { id:"179999999999999992", title:"duplicate" }];
+  await api.pollDesktopNotifications();
+  assert.equal(api.getDesktopNotificationCursor(), "179999999999999992");
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].channel, "terma:notification-event");
+  assert.equal(sent[0].data.event.id, "179999999999999992");
+  assert.equal(sent[0].data.display, true);
+  assert.equal(since.at(-1), "179999999999999991", "cursor must be sent as exact decimal text");
+  await api.pollDesktopNotifications();
+  assert.equal(sent.length, 1, "replayed/older IDs must not notify twice");
+  assert.equal(since.at(-1), "179999999999999992");
+  // Restarting the bridge re-establishes a baseline without replaying history.
+  events = [{ id:"179999999999999993", title:"arrived before restart" }];
+  api.startDesktopNotificationBridge();
+  for (let index = 0; index < 8 && since.at(-1) !== "179999999999999992"; index++) await new Promise(resolve => setImmediate(resolve));
+  assert.equal(since.at(-1), "179999999999999992");
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(api.getDesktopNotificationCursor(), "179999999999999993");
+  assert.equal(sent.length, 1, "restart baseline must not replay or duplicate");
+  api.stopDesktopNotificationBridge();
+  events = [{ id:"179999999999999994", title:"after restart" }];
+  await api.pollDesktopNotifications();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].data.event.id, "179999999999999994");
+  // In the background the renderer receives display:false and the main
+  // process handles native delivery under the existing preference policy.
+  window.isVisible = () => false;
+  events = [{ id:"179999999999999995", title:"background" }, { id:"bogus", title:"invalid" }];
+  await api.pollDesktopNotifications();
+  assert.equal(sent.length, 3);
+  assert.equal(sent[2].data.display, false);
+  assert.equal(sent[2].data.event.id, "179999999999999995");
+  assert.equal(api.getDesktopNotificationCursor(), "179999999999999995");
+  console.log("PASS Desktop notification polling keeps exact IDs across baseline, replay, restart and background delivery");
+}
+
+checkStartupPaintGate().then(checkDesktopNotificationPolling).then(() => {
   console.log("Desktop startup semantics passed.");
 }).catch(error => {
   console.error(error);

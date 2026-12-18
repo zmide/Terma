@@ -1,5 +1,7 @@
 import { IncomingMessage, ServerResponse } from "node:http";
 import { publicError, publicErrorBody } from "../public-error";
+import {isAndroidDistribution} from "../infrastructure/distribution-policy";
+import {androidRdpAvailable} from "../services/android-rdp-service";
 
 const DESKTOP_INTEGRATION_SCOPES = new Set(["xserver", "remote-client"]);
 
@@ -292,7 +294,25 @@ export async function handleDesktopIntegrationRoutes(
   }
 
   const integration = desktopIntegrationStatus(request, dependencies);
+  // Metadata does not grant native control. Mutation and session routes keep
+  // their own exact-Origin/capability checks.
+  const androidLocalMetadata = isAndroidDistribution() && dependencies.isDirectLoopbackRequest(request)
+    && dependencies.hasAuthenticatedWebSession(request);
   if (method === "GET" && pathname === "/api/remote-clients/diagnostics") {
+    // Read-only capability metadata uses the existing authenticated loopback gate.
+    // Same-origin GET omits Origin; no-referrer intentionally also removes Referer.
+    // Launching a session separately requires the exact Android Origin.
+    if (androidLocalMetadata) {
+      const x11 = dependencies.x11RuntimeDiagnostics();
+      dependencies.sendJson(response, {
+        ...remoteClientDiagnosticsWithoutDesktopIntegration(x11, integration, platform),
+        rdp:{available:androidRdpAvailable(), launchable:androidRdpAvailable(), native_android:true,
+          client:"Terma Android RDP", can_install:false},
+        xdmcp:{available:Boolean(x11?.xdmcp_available), launchable:Boolean(x11?.xdmcp_available),
+          native_android:true, client:"Terma Android XDMCP", can_install:false}
+      });
+      return true;
+    }
     const authorized = dependencies.isDesktopCapabilityRequest(request, "remote-client");
     const scopedIntegration = {
       ...integration,
@@ -372,7 +392,12 @@ export async function handleDesktopIntegrationRoutes(
       authorization_required:Boolean(integration.desktop_backend_available && !authorized)
     };
     if (method === "GET") {
-      if (authorized && desktopIntegration?.xServerDiagnostics) {
+      if (androidLocalMetadata) {
+        dependencies.sendJson(response, {
+          ...withXServerDiagnosticsReasonContract(dependencies.x11RuntimeDiagnostics(), platform),
+          desktop:false, integration_available:true, authorization_required:false
+        });
+      } else if (authorized && desktopIntegration?.xServerDiagnostics) {
         dependencies.sendJson(response, {
           ...withXServerDiagnosticsReasonContract(
             await Promise.resolve(desktopIntegration.xServerDiagnostics()),

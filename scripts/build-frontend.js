@@ -53,6 +53,16 @@ const notices = [
 ].map(([name, file]) => `${name}\n${"=".repeat(name.length)}\n\n${fs.readFileSync(path.join(frontendRoot, file), "utf8")}\n`);
 for (const [name, file] of [
   ["basic-ftp 6.2.6", "node_modules/basic-ftp/LICENSE.txt"],
+  ["sshpk 1.18.0", "node_modules/sshpk/LICENSE"],
+  ["assert-plus 1.0.0 (license in README)", "node_modules/assert-plus/README.md"],
+  ["dashdash 1.14.1", "node_modules/dashdash/LICENSE.txt"],
+  ["getpass 0.1.7", "node_modules/getpass/LICENSE"],
+  ["ecc-jsbn 0.1.2", "node_modules/ecc-jsbn/LICENSE"],
+  ["jsbn 0.1.1", "node_modules/jsbn/LICENSE"],
+  ["asn1 0.2.6", "node_modules/asn1/LICENSE"],
+  ["safer-buffer 2.1.2", "node_modules/safer-buffer/LICENSE"],
+  ["bcrypt-pbkdf 1.0.2", "node_modules/bcrypt-pbkdf/LICENSE"],
+  ["tweetnacl 0.14.5", "node_modules/tweetnacl/LICENSE"],
   ["DOMPurify 3.5.0", "node_modules/dompurify/LICENSE"]
 ]) {
   notices.push(`${name}\n${"=".repeat(name.length)}\n\n${fs.readFileSync(path.join(repositoryRoot, file), "utf8")}\n`);

@@ -2,6 +2,7 @@ import {workspaceServices} from '@/features/workspace/installed-services';
 import { Fragment, h, render } from 'vue';
 import { TermaButton } from '@/shared/ui/TermaButton';
 import { settingsIcon as icon } from '@/features/settings/settings-icon';
+import {otherConnectionsEnabled} from '@/shared/browser-ui';
 
 export interface ShellSnapshot {
   primary: string;
@@ -42,7 +43,7 @@ export function installShellViews(port: ShellPort) {
   const tr=port.tr;
   const button=(id:string,classes:string,glyph:string,key:string,action:string,attrs:Record<string,unknown>={},children?:unknown[])=>h(TermaButton,{id:id||undefined,class:classes,title:tr(key),'aria-label':tr(key),'data-action':action,...attrs},()=>children||[icon(glyph)]);
   const settingsDot=(mobile:boolean)=> <span id={mobile?'mobileSettingsUpdateDot':'navSettingsUpdateDot'} class="nav-update-dot" hidden={!port.snapshot().update} aria-label={tr('common:auto.new_version')} />;
-  const nav=(mobile:boolean)=>navigation.map(([id,name,glyph,key,short])=>button(`${mobile?'mobile':'nav'}${id}`,port.snapshot().primary===name?'active':'',glyph,key,'static-primary',{'data-primary':name,...(!mobile?{'data-explorer':'true','aria-expanded':port.snapshot().primary===name?String(!port.snapshot().collapsed):undefined}:{})},[icon(glyph),mobile?<span class="mobile-tab-label">{tr(short)}</span>:null,name==='settings'?settingsDot(mobile):null]));
+  const nav=(mobile:boolean)=>navigation.filter(([,name])=>name!=='remote'||otherConnectionsEnabled()).map(([id,name,glyph,key,short])=>button(`${mobile?'mobile':'nav'}${id}`,port.snapshot().primary===name?'active':'',glyph,key,'static-primary',{'data-primary':name,...(!mobile?{'data-explorer':'true','aria-expanded':port.snapshot().primary===name?String(!port.snapshot().collapsed):undefined}:{})},[icon(glyph),mobile?<span class="mobile-tab-label">{tr(short)}</span>:null,name==='settings'?settingsDot(mobile):null]));
   const language=(mobile=false)=>button(mobile?'mobileLanguageToggle':'languageToggle',`${mobile?'mobile-brand-action ':''}language-toggle${mobile?' icon-button':''}`,'languages','login:switch_language','static-language-toggle');
   const theme=(mobile=false)=>button(mobile?'':'themeToggle',`${mobile?'mobile-brand-action ':''}theme-toggle${mobile?' icon-button':''}`,port.snapshot().theme==='dark'?'sun':'moon',port.snapshot().theme==='dark'?'common:auto.switch_to_light':'common:auto.switch_to_dark','static-theme-toggle');
   const mount=(selector:string,view:()=>unknown)=>{

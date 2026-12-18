@@ -39,4 +39,19 @@ assert.equal(
 assert.equal(localizeNotificationText("SFTP 上传已完成", "zh-CN"), "SFTP 上传已完成");
 assert.equal(localizeNotificationText('已重命名 2 项，已有文件已保留\n文件已重命名："中文.txt" → "中文 (1).txt"', 'en-US'), 'Renamed: 2; existing files were kept\nFile renamed: "中文.txt" → "中文 (1).txt"');
 
+const downloadBatch = localizeNotificationEvent({
+  title:"SFTP 批量下载部分完成",
+  message:"Fixture server\n成功 2 项，失败 1 项，取消 1 项\n未完成：broken.txt\n原因：permission denied\n未完成：cancelled.txt",
+  action:{view:"sftp",sftp_job_id:"fixture-job",batch_summary:true}
+}, "en-US");
+assert.equal(downloadBatch.title, "SFTP batch download partly completed");
+assert.equal(downloadBatch.message, "Fixture server\n2 completed, 1 failed, 1 cancelled\nNot completed: broken.txt\nReason: permission denied\nNot completed: cancelled.txt");
+assert.equal(downloadBatch.action.sftp_job_id, "fixture-job");
+assert.equal(downloadBatch.action.batch_summary, true);
+for (const [source, expected] of [
+  ["SFTP 批量下载已完成", "SFTP batch download completed"],
+  ["SFTP 批量下载失败", "SFTP batch download failed"],
+  ["SFTP 批量下载已取消", "SFTP batch download cancelled"]
+]) assert.equal(localizeNotificationText(source, "en-US"), expected);
+
 console.log("Notification internationalization checks passed.");

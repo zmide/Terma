@@ -10,6 +10,7 @@ import type { createFileWorkspaceTransfers } from './file-workspace-transfers';
 import type { LocalFileState } from './local-file-service';
 import type { ApiRequestOptions } from '@/shared/api/client';
 import { errorMessage } from '@/features/operations/operations-types';
+import { downloadLink } from '@/shared/ui/browser-download';
 
 type Dialogs = NonNullable<(typeof filesServices)['termaSftpDialogs']>;
 interface FileWorkspaceActionHost {
@@ -109,12 +110,9 @@ export function createFileWorkspaceActions(page: FilePageRuntime, transfers: Ret
       if (!response.ok) throw await host.responseError(response);
     },
     deliver(name, source) {
-      const anchor = document.createElement('a');
-      anchor.download = name;
       const objectUrl = source instanceof Blob ? URL.createObjectURL(source) : '';
-      anchor.href = objectUrl || String(source);
-      anchor.click();
-      if (objectUrl) setTimeout(() => URL.revokeObjectURL(objectUrl), 60000);
+      try { downloadLink(objectUrl || String(source), name); }
+      finally { if (objectUrl) setTimeout(() => URL.revokeObjectURL(objectUrl), 60000); }
     },
     text, notify
   });

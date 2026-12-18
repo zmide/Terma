@@ -103,7 +103,10 @@ async function runTerminalViewportUiScenario(browser) {
       boxScrollTop:box.scrollTop,focused:document.activeElement===element.querySelector('textarea'),
       box:r.toJSON(),element:e.toJSON(),appHeight:parseFloat(document.documentElement.style.getPropertyValue('--app-height')),
       noOverflow:document.documentElement.scrollWidth<=innerWidth+1,panes:workspaceLeaves().length,
-      toolbarVisible:!!toolbar?.checkVisibility(),heightStyle:element.style.height,
+      toolbarVisible:!!toolbar?.checkVisibility(),
+      toolbars:[...document.querySelectorAll('.terminal-toolbar[data-workspace-tab-key="viewport-terminal"]')].map(item=>({
+        visible:item.checkVisibility(),parent:item.parentElement?.className,box:item.getBoundingClientRect().toJSON()})),
+      heightStyle:element.style.height,
       pending:window.termaTerminalViewport.getSnapshot(),viewport:window.termaViewport.getSnapshot()};
   `);
   const ownsDebugger = !browser.webContents.debugger.isAttached();
@@ -331,8 +334,8 @@ async function runTerminalViewportUiScenario(browser) {
         equal(state.panes, 1, `${prefix} pointer returns the terminal`);
         equal(state.viewportY, 90, `${prefix} returning from split preserves scrollback`);
         equal(state.pixelAligned, true, `${prefix} returning keeps pixel and buffer scrolling aligned`);
-        equal(state.sameEngine && state.oneEngine && state.toolbarVisible, true, `${prefix} returning has one live engine and toolbar`);
         await capture(`${prefix}-returned`);
+        equal(state.sameEngine && state.oneEngine && state.toolbarVisible, true, `${prefix} returning has one live engine and toolbar: ${JSON.stringify(state)}`);
       }
       const fontBefore = await execute('return window.__viewportSession.term.options.fontSize');
       await click('.terminal-toolbar[data-workspace-tab-key="viewport-terminal"] .terminal-action-font:has(.lucide-plus)');

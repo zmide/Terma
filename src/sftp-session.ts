@@ -10,6 +10,15 @@ const { connectSsh, normalizeSshTransportError } = require("./ssh2-client");
 const { openCachedRange } = require("./sftp-range-cache");
 const { bindSftpChannelEncoding } = require("./infrastructure/sftp-channel-encoding");
 const { publicError } = require("./public-error");
+import type {SshAuthenticationPrompt} from "./services/ssh-interactive-auth-service";
+
+interface SftpConnectOptions {
+  force?: boolean;
+  explicit?: boolean;
+  signal?: AbortSignal;
+  authenticate?: SshAuthenticationPrompt;
+  confirmHost?(challenge: unknown): Promise<"once" | "persist" | null>;
+}
 
 const sessions = new Map();
 const SFTP_DIRECTORY_CHANNEL_IDLE_TTL_MS = 60 * 1000;
@@ -44,6 +53,7 @@ function connectionFingerprint(connection) {
     connection.auth_type || "key",
     connection.identity_file || "",
     connection.ssh_password || "",
+    connection.jump_connection_id || null,
     connection.sftp_filename_encoding || "utf8"
   ]);
 }
@@ -71,6 +81,8 @@ function endSessionRecord(record) {
   if (!record) return;
   closeSftpDirectoryChannels(record);
   record.generation += 1;
+  record.connectController?.abort();
+  record.connectController = null;
   const client = record.client;
   record.client = null;
   record.connecting = null;
@@ -219,7 +231,8 @@ async function acquireSftpDirectoryChannel(connectionId, signal = null) {
   return {record, entry:registerSftpDirectoryChannel(record, channel)};
 }
 
-async function connectSftpSession(connectionId, options: any = {}) {
+async function connectSftpSession(connectionId, options: SftpConnectOptions = {}) {
+  if (options.signal?.aborted) throw sftpAbortError();
   const id = Number(connectionId);
   const connection = getSftpConnection(id);
   const fingerprint = connectionFingerprint(connection);
@@ -231,15 +244,19 @@ async function connectSftpSession(connectionId, options: any = {}) {
     record = null;
   }
   if (!options.force && record?.status === "connected" && record.client) return sessionView(record);
-  if (!options.force && record?.connecting) return record.connecting;
+  if (!options.force && record?.connecting) return waitForSftpConnection(record.connecting, options.signal);
   const generation = Number(record?.generation || 0) + 1;
   endSessionRecord(record);
+  const connectController = new AbortController();
+  const abort = () => connectController.abort();
+  options.signal?.addEventListener("abort", abort, {once:true});
   record = {
     id,
     fingerprint,
     status: "connecting",
     client: null,
     connecting: null,
+    connectController,
     manualDisconnected: false,
     error: "",
     generation
@@ -247,10 +264,12 @@ async function connectSftpSession(connectionId, options: any = {}) {
   sessions.set(id, record);
   record.connecting = (async () => {
     try {
-      const client: any = await connectSsh(connection);
-      if (sessions.get(id) !== record || record.generation !== generation) {
+      const client: any = await connectSsh(connection, {
+        signal:connectController.signal, authenticate:options.authenticate, confirmHost:options.confirmHost
+      });
+      if (connectController.signal.aborted || sessions.get(id) !== record || record.generation !== generation) {
         try { client.end(); } catch {}
-        throw new Error("SFTP 连接已取消");
+        throw sftpAbortError();
       }
       record.client = client;
       record.status = "connected";
@@ -261,8 +280,11 @@ async function connectSftpSession(connectionId, options: any = {}) {
       client.on("error", (error) => markDisconnected(record, normalizeSshTransportError(error, connection)));
       return sessionView(record);
     } catch (error) {
-      if (sessions.get(id) === record) markDisconnected(record, error);
+      if (sessions.get(id) === record && record.generation === generation) markDisconnected(record, error);
       throw error;
+    } finally {
+      options.signal?.removeEventListener("abort", abort);
+      if (record.connectController === connectController) record.connectController = null;
     }
   })();
   return record.connecting;

@@ -12,6 +12,8 @@
 | Termux / 无图形 Linux | 不建议 | 支持 | 源码运行 |
 | 飞牛 fnOS | 不提供 | 支持 | x64 / ARM64 原生 FPK，通过应用中心安装 |
 
+Android 8 或更高版本（`arm64`）提供自包含 APK 客户端，内置 SSH 终端、SFTP 和端口转发，不依赖桌面端或 Web 模式。客户端要求启用 113 或更高版本的 Android 系统 WebView 或 Chrome 提供程序；当前仅提供 `arm64-v8a` 安装包，暂未开放 RDP、VNC、X11/XDMCP、FTP/FTPS、Telnet、串口和 Linux 桌面等其他连接入口，详见[产品简介](/guide/introduction.html#android-客户端)。
+
 ## 图形组件
 
 - Windows 桌面包内置并管理 X Server 和 TigerVNC Viewer。

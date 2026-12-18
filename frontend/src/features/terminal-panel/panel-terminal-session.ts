@@ -48,7 +48,11 @@ export function createLocalTerminalSession(bridge: LocalBridge, profile: LocalPr
       term = terminalLibraries.terminal({cursorBlink: true, fontSize: 12, scrollback: 5000,
         fontFamily: 'Cascadia Mono, Consolas, monospace',
         theme: settings ? terminalServices.termaTerminalSettingsModel!.theme(settings) : undefined});
-      fit = terminalLibraries.fit(); term.loadAddon(fit); term.open(element); refit();
+      fit = terminalLibraries.fit(); term.loadAddon(fit); term.open(element);
+      // Start with the rendered size; a hidden 80-column shell can lose its
+      // first prompt while the mobile panel is still opening and being fitted.
+      if (element.checkVisibility()) fit.fit();
+      refit();
       term.onData(data => {if (state.running) void bridge.writeLocalTerminal(key, data).catch(fail);});
       term.onResize(size => {if (state.running) void bridge.resizeLocalTerminal(key, size.cols, size.rows).catch(fail);});
       await bridge.startLocalTerminal({id: key, profile: profile.id, elevated, cols: term.cols, rows: term.rows});

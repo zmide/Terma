@@ -1,6 +1,9 @@
 async function runSftpCopyUiScenario({ browser, execute, check, shot }) {
   await execute(`
     const f=window.__sftpVueFixture;
+    window.termaSftpViews.pathEditor(f.key,false);
+    f.options.model.mobileToolbarExpanded=true;
+    window.termaSftpViews.refresh(f.key,f.options,'navigation');
     window.__sftpCopyFixture={api,notify,trackSftpMutationJob:window.termaSftpTransferLifecycle.completion.track,refreshSftpJobs:window.termaSftpTaskWorkspace.runtime.refresh,refreshView:window.termaSftpViews.refresh,clipboard:window.termaSftpFileActions.clipboard.value,run:f.options.run,refreshes:0,jobs:[],requests:[],state:'conflict'};
     const c=window.__sftpCopyFixture;c.target={key:f.key,kind:'sftp',id:7,title:'Target fixture',path:'/var/data'};
     c.source={key:f.key+'-copy-source',kind:'sftp',id:8,title:'Source fixture',path:'/source'};

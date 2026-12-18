@@ -1,3 +1,4 @@
+import {onPageExit} from '@/shared/page-lifecycle';
 import {sessionEfficiencyServices} from '@/features/session-efficiency/installed-services';
 import {createClosedTabService,type HistoryPort} from './closed-tab-service';
 import {createPersistentSessionService,type SessionPort} from './persistent-session-service';
@@ -20,7 +21,7 @@ function createRuntime(){const port=createSessionEfficiencyHost(),history=create
  function handle(event:Event,key:string){event.preventDefault?.();event.stopPropagation?.();const tab=port.tabs().find(t=>t.key===key);if(tab?.kind!=='terminal')return;if(tab.sessionMode!=='persistent'||!tab.persistentSessionId)return service.enable(key);menu(event,key);}
  return {history,service,state,open,close,menu,handle,openBroadcast:()=>openTerminalBroadcastPicker(port),dispose(){close();service.dispose();}};
 }
-export function installSessionEfficiency(){let feature:ReturnType<typeof createRuntime>|undefined;const get=()=>feature||=createRuntime();sessionEfficiencyServices.termaSessionEfficiency={get history(){return get().history;},get service(){return get().service;},open:()=>get().open(),openBroadcast:()=>get().openBroadcast(),menu:(...args)=>get().menu(...args),handle:(...args)=>get().handle(...args)};window.addEventListener('beforeunload',()=>feature?.dispose());}
+export function installSessionEfficiency(){let feature:ReturnType<typeof createRuntime>|undefined;const get=()=>feature||=createRuntime();sessionEfficiencyServices.termaSessionEfficiency={get history(){return get().history;},get service(){return get().service;},open:()=>get().open(),openBroadcast:()=>get().openBroadcast(),menu:(...args)=>get().menu(...args),handle:(...args)=>get().handle(...args)};onPageExit(()=>feature?.dispose());}
 
 
 export interface InstalledFeaturesSessionEfficiencySessionRuntimeServices {

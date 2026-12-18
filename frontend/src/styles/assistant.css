@@ -16,10 +16,41 @@
 .terminal-ai-panel[data-terma-assistant] :is(.terminal-ai-blocks,.terminal-ai-block,.terminal-ai-block-head){min-width:0;max-width:100%;box-sizing:border-box}
 .terminal-ai-panel[data-terma-assistant] :is(.terminal-ai-blocks,.terminal-ai-block){width:100%}
 .terminal-ai-panel[data-terma-assistant] .terminal-ai-block-head>.terminal-ai-block-select{flex:1 1 0;width:0}
-.terminal-ai-panel[data-terma-assistant] .terminal-ai-turns{min-height:72px}
+.terminal-ai-panel[data-terma-assistant] .terminal-ai-scroll-region{display:flex;flex-direction:column;flex:1 1 auto;min-width:0;min-height:0;gap:8px;overflow:auto;overscroll-behavior-y:contain;scrollbar-gutter:stable}
+.terminal-ai-panel[data-terma-assistant] .terminal-ai-turns{flex:0 0 auto;min-height:0;overflow:visible;scrollbar-gutter:auto}
+.terminal-ai-panel[data-terma-assistant] .terminal-ai-task-dock{flex:0 0 auto;max-height:none;overflow:visible}
+.terminal-ai-panel[data-terma-assistant] .terminal-ai-composer{background:var(--panel)}
 .terminal-ai-history-modal .terminal-ai-history-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:center}
 .terminal-ai-history-modal .terminal-ai-history-row>button:first-child{justify-content:flex-start;text-align:left}
 .terminal-ai-history-modal .terminal-ai-history-row b,.terminal-ai-history-modal .terminal-ai-history-row small{display:block;overflow-wrap:anywhere;white-space:normal}
 .terminal-ai-history-modal .terminal-ai-history-list{max-height:55dvh;overflow:auto}
 .terma-operations-root .terminal-ai-log-modal{width:min(1000px,calc(100vw - 28px))}
-@media(max-width:600px){.terminal-ai-panel[data-terma-assistant] .terminal-ai-compose-actions{flex-wrap:wrap}.terminal-ai-panel[data-terma-assistant] .terminal-ai-composer-popover{max-width:calc(100vw - 44px)}.terminal-ai-panel[data-terma-assistant] .terminal-ai-code-actions>button{flex:0 1 auto}}
+@media(max-width:600px){.terminal-ai-panel[data-terma-assistant] .terminal-ai-compose-actions{display:grid;grid-template-columns:minmax(0,1fr) auto}.terminal-ai-panel[data-terma-assistant] .terminal-ai-composer-popover{max-width:calc(100vw - 44px)}.terminal-ai-panel[data-terma-assistant] .terminal-ai-code-actions>button{flex:0 1 auto}}
+/* A phone or an IME-sized window needs the available viewport. The saved
+   desktop placement stays intact; only records scroll above the composer. */
+@media(max-width:600px),(max-height:500px){
+ /* Older WebViews make size-query containers the containing block for fixed
+    descendants. The short-viewport overlay must instead use the viewport. */
+ .workspace-pane:has(.terminal-ai-panel[data-terma-assistant].terminal-ai-layout-fixed.is-open:not(.is-minimized)),
+ .workspace.terminal-workspace #view-terminal:has(.terminal-ai-panel[data-terma-assistant].terminal-ai-layout-fixed.is-open:not(.is-minimized)),
+ .terminal-tab-surface:has(.terminal-ai-panel[data-terma-assistant].terminal-ai-layout-fixed.is-open:not(.is-minimized)){container-type:normal}
+ .terminal-ai-panel[data-terma-assistant].terminal-ai-layout-fixed:not(.is-minimized){position:fixed;z-index:80;left:8px!important;right:8px!important;top:calc(var(--visible-viewport-top,0px) + 4px)!important;bottom:auto!important;width:auto!important;height:calc(var(--visible-viewport-height,100dvh) - 8px);max-height:calc(var(--visible-viewport-height,100dvh) - 8px);margin:0}
+ .terminal-ai-panel[data-terma-assistant] :is(.terminal-ai-head,.terminal-ai-mode-row){flex-shrink:0}
+ .terminal-ai-panel[data-terma-assistant] .terminal-ai-body{overflow:visible}
+ .terminal-ai-panel[data-terma-assistant] .terminal-ai-composer-popover{max-height:min(260px,calc(var(--visible-viewport-height,100dvh) - 180px))}
+ .terminal-ai-panel[data-terma-assistant] .terminal-ai-mode-hint{white-space:nowrap;text-overflow:ellipsis}
+}
+@media(max-height:500px){
+ .workspace-pane:has(.terminal-ai-panel[data-terma-assistant].terminal-ai-layout-floating.is-open:not(.is-minimized)),
+ .workspace.terminal-workspace #view-terminal:has(.terminal-ai-panel[data-terma-assistant].terminal-ai-layout-floating.is-open:not(.is-minimized)),
+ .terminal-tab-surface:has(.terminal-ai-panel[data-terma-assistant].terminal-ai-layout-floating.is-open:not(.is-minimized)){container-type:normal}
+ .terminal-ai-panel[data-terma-assistant].terminal-ai-layout-floating:not(.is-minimized){left:8px!important;right:8px!important;top:calc(var(--visible-viewport-top,0px) + 4px)!important;bottom:auto!important;width:auto!important;height:calc(var(--visible-viewport-height,100dvh) - 8px);max-height:calc(var(--visible-viewport-height,100dvh) - 8px)}
+ .terminal-ai-panel[data-terma-assistant] :is(.terminal-ai-fixed-resizer,.terminal-ai-floating-resizer){display:none}
+}
+@media(max-height:360px){
+ .terminal-ai-panel[data-terma-assistant] .terminal-ai-head{min-height:40px;padding-top:4px;padding-bottom:4px}
+ .terminal-ai-panel[data-terma-assistant] .terminal-ai-title strong{display:block;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+ .terminal-ai-panel[data-terma-assistant] .terminal-ai-title-copy{overflow:hidden}
+ .terminal-ai-panel[data-terma-assistant] :is(.terminal-ai-mode-hint,.terminal-ai-title-meta,.terminal-ai-context-note){display:none}
+ .terminal-ai-panel[data-terma-assistant] .terminal-ai-composer textarea{height:48px;min-height:48px;max-height:80px}
+}

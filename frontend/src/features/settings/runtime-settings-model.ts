@@ -3,12 +3,14 @@ import {tr} from '@/shared/i18n/workspace-bootstrap';
 import {normalizeTermaLanguage} from '@/shared/i18n/ui-phrase';
 import type { TermaLanguage } from '../../shared/i18n/runtime';
 import { normalizeAiSettingsResponse } from './ai-settings-model';
+import { hostPerformanceRefreshIntervalMs, hostPerformanceHistoryRetentionHours } from '../../../../src/shared/host-performance-config';
 
 type Fields = Record<string, unknown>;
 type ListenerSources = { listen_hosts?: string; listen_port?: string };
 export type ListenConfig = { listen_hosts: string[]; listen_port: number; sources?: ListenerSources };
 export type ListenHost = { address: string; kind?: string; interface?: string; label?: string };
 export type ListenerSettings = {
+  distribution?: string;
   saved?: ListenConfig;
   effective?: ListenConfig;
   available_hosts?: ListenHost[];
@@ -96,6 +98,8 @@ function savedPreferences(source: Fields) {
     sftp_background_status_poll_interval_ms: runtimeBackgroundIntervalMs(source.sftp_background_status_poll_interval_ms, backgroundIntervals.sftp_background_status_poll_interval_ms),
     vnc_local_image_poll_interval_ms: runtimeBackgroundIntervalMs(source.vnc_local_image_poll_interval_ms, backgroundIntervals.vnc_local_image_poll_interval_ms),
     vnc_remote_image_poll_interval_ms: runtimeBackgroundIntervalMs(source.vnc_remote_image_poll_interval_ms, backgroundIntervals.vnc_remote_image_poll_interval_ms),
+    host_performance_refresh_interval_ms: hostPerformanceRefreshIntervalMs(source.host_performance_refresh_interval_ms),
+    host_performance_history_hours: hostPerformanceHistoryRetentionHours(source.host_performance_history_hours),
     sftp_recycle_bin_enabled: source.sftp_recycle_bin_enabled === true,
     sftp_floating_progress_enabled: source.sftp_floating_progress_enabled !== false,
     desktop_notifications_enabled: source.desktop_notifications_enabled !== false,
@@ -181,6 +185,7 @@ export function normalizeRuntimeSettingsResponse(value: unknown) {
 export type RuntimeSettingsSnapshot = ReturnType<typeof normalizeRuntimeSettingsResponse> & {
   distribution?: string;
   listen_locked?: boolean;
+  storage_locked?: boolean;
 };
 
 export const runtimePreferences: { snapshot: RuntimeSettingsSnapshot | null } = {snapshot: null};

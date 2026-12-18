@@ -147,6 +147,7 @@ const {
   activeStatuses:ACTIVE_STATUSES,
   finishTransferMetrics,
   jobs,
+  onTransferStartFailed: job => settleFailedDownloadNotification(job),
   persistJobs
 });
 
@@ -675,6 +676,7 @@ const {
   invalidateRemoteDirectoryCache,
   jobs,
   notifyEvent,
+  openSftpChannel,
   persistJobs,
   queueTransferJob,
   recordTransferred,
@@ -707,6 +709,7 @@ function cancelSftpJob(id) {
       forgetNativeSftpDragJob(job);
     }
     cleanupJobArtifacts(job);
+    settleCancelledDownloadNotification(job);
     persistJobs(true);
     return {ok:true, status:job.status};
   }
@@ -766,6 +769,7 @@ function cancelSftpJob(id) {
     setTimeout(() => cleanupJobArtifacts(job), 100);
   }
   releaseTransferSlot(job);
+  settleCancelledDownloadNotification(job);
   persistJobs(true);
   return { ok: true, status: job.status };
 }
@@ -807,7 +811,12 @@ const {
   runDownloadJob,
   startArchiveDownloadJob,
   startDownloadJob,
-  startLocalDeliveryJob
+  startLocalDeliveryJob,
+  reconcileDownloadNotificationBatches,
+  sealDownloadNotificationBatch,
+  settleCancelledDownloadNotification,
+  settleFailedDownloadNotification,
+  resumeDownloadNotification
 } = createSftpDownloadJobs({
   deliverSftpPaths,
   downloadsDirectory,
@@ -820,12 +829,15 @@ const {
   persistJobs,
   queueTransferJob,
   readHistory,
+  notificationBatchDirectory:DATA_DIR,
   recordTransferred,
   releaseTransferSlot,
   resetTransferSpeed,
   updateTransferProgress,
   writeJsonJobs
 });
+
+reconcileDownloadNotificationBatches((id) => jobs.get(id) || readHistory().find((job: any) => job.id === id));
 
 function pauseSftpJob(id) {
   const job = jobs.get(id);
@@ -882,6 +894,7 @@ function resumeSftpJob(id) {
   if (job.status === "running") return { ok: true, status: job.status };
   if (!["paused", "failed"].includes(job.status)) throw new Error(`当前状态（${job.status}）无法继续`);
   if (job.resume_supported !== true) throw new Error("该任务类型暂不支持继续");
+  resumeDownloadNotification(job);
   if (job.type === "download") {
     if (job.archive_download) return resumeArchiveDownloadJob(job);
     queueTransferJob("download", job, () => runDownloadJob(id, false), {phase:"preparing", current:"正在继续下载"});
@@ -937,4 +950,4 @@ function compressJob(connectionId, paths, targetDir = ".", archiveName = "", fil
   return { ...startSftpJob(connectionId, "compress", request.command, `压缩 ${request.paths.length} 项为 ${request.name}`), output:request.output };
 }
 
-module.exports = { beginNativeSftpDragJob, cancelSftpJob, clearFinishedSftpJobs, clearSftpCache, compressJob, copyJob, crossCopyJob, deletePathsJob, deleteSftpJob, discardNativeSftpDragJob, extractJob, finishNativeSftpDragJob, getSftpJobFile, listSftpJobs, markSftpJobDelivered, moveJob, normalizeCompressionRequest, pauseSftpJob, receiveUploadJobContent, recordNativeSftpDragBytes, refreshSftpTransferQueues, resumeSftpJob, setNativeSftpDragCancelHandler, sftpCacheInfo, startArchiveDownloadJob, startDownloadJob, startLocalDeliveryJob, startUploadJob, startUploadReceiveJob, trackNativeSftpDragStream, waitForSftpTransferStart, waitForSftpJob, __addUniqueByteRange: addUniqueByteRange, __buildCompressCommand: normalizeCompressionRequest, __buildCrossCopyOverwriteCommand: buildCrossCopyOverwriteCommand, __buildDeleteJobRequest: buildDeleteJobRequest, __consumeDeleteJobOutput: consumeDeleteJobOutput };
+module.exports = { beginNativeSftpDragJob, cancelSftpJob, clearFinishedSftpJobs, clearSftpCache, compressJob, copyJob, crossCopyJob, deletePathsJob, deleteSftpJob, discardNativeSftpDragJob, extractJob, finishNativeSftpDragJob, getSftpJobFile, listSftpJobs, markSftpJobDelivered, moveJob, normalizeCompressionRequest, pauseSftpJob, receiveUploadJobContent, recordNativeSftpDragBytes, refreshSftpTransferQueues, resumeSftpJob, sealDownloadNotificationBatch, setNativeSftpDragCancelHandler, sftpCacheInfo, startArchiveDownloadJob, startDownloadJob, startLocalDeliveryJob, startUploadJob, startUploadReceiveJob, trackNativeSftpDragStream, waitForSftpTransferStart, waitForSftpJob, __addUniqueByteRange: addUniqueByteRange, __buildCompressCommand: normalizeCompressionRequest, __buildCrossCopyOverwriteCommand: buildCrossCopyOverwriteCommand, __buildDeleteJobRequest: buildDeleteJobRequest, __consumeDeleteJobOutput: consumeDeleteJobOutput };

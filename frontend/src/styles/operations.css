@@ -31,6 +31,17 @@
 .operations-direction svg { width:18px; height:18px; flex:none; }
 .operations-plan-row.conflict .operations-direction { color:var(--warn); }
 .operations-size { text-align:right; overflow-wrap:anywhere; }
+/* Leave room for the focused field when the mobile IME reduces the viewport.
+   The full description returns as soon as the keyboard is dismissed. */
+@media(max-height:500px){
+  .terma-operations-root .modal-card { padding:12px; gap:8px; }
+  .terma-operations-root .automation-main { gap:8px; }
+  .terma-operations-root footer.actions { padding-top:8px; }
+  .terma-operations-root .operations-head { flex:none; }
+  .terma-operations-root .operations-head h2 { font-size:16px; line-height:1.25; }
+  .terma-operations-root .operations-head>div>span { display:none; }
+  .terma-operations-root .operations-body textarea { min-height:44px; height:44px; }
+}
 @media(max-width:760px){
   .terma-operations-root .modal-card { width:calc(100vw - 24px); max-height:calc(100dvh - 24px); padding:16px; }
   .operations-paths,.operations-options { grid-template-columns:minmax(0,1fr); }

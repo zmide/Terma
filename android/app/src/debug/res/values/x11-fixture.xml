@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="x11_fixture_waiting">Waiting</string>
+    <string name="x11_fixture_active">Connected</string>
+    <string name="x11_fixture_stopped">Stopped</string>
+    <string name="x11_fixture_failed">Failed</string>
+</resources>

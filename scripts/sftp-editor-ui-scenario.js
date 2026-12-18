@@ -35,7 +35,13 @@ async function runSftpEditorUiScenario({ execute, check, shot, viewport, browser
       await execute(`applyTheme('${theme}');await setTermaLanguage('${language}',{render:false});window.__sftpEditorFixture.open();await new Promise(resolve=>setTimeout(resolve,250));`);
       await check(`${name} actual runtime uses Vue and Tile shell`, `(()=>{const modal=${primary},host=modal?.querySelector('.terma-sftp-editor-root');return window.__sftpEditorFixture.ready&&!!host&&host.dataset.theme==='${theme}'&&modal.querySelectorAll('[data-terma-button]').length>=10&&!!modal.querySelector('.ace_editor,textarea.code-editor')&&!modal.querySelector('h2 img')})()`);
       await check(`${name} shell fits viewport`, `(()=>{const card=${primary}?.querySelector('.sftp-editor-modal'),r=card?.getBoundingClientRect();return !!r&&r.left>=-1&&r.top>=-1&&r.right<=innerWidth+1&&r.bottom<=innerHeight+1&&card.scrollWidth<=card.clientWidth+2})()`);
-      const headerGeometry = `(()=>{const m=${primary},title=m.querySelector('.sftp-editor-title'),h=title.querySelector('h2'),source=title.querySelector('.sftp-editor-source'),controls=m.querySelector('.sftp-editor-controls'),buttons=m.querySelector('.sftp-editor-window-controls'),r=n=>n.getBoundingClientRect();return r(title).bottom<=r(controls).top+1&&r(h).bottom<=r(source).top+1&&(r(title).right<=r(buttons).left+1||r(title).top>=r(buttons).bottom-1)&&h.scrollWidth<=h.clientWidth+1&&source.scrollWidth<=source.clientWidth+1&&controls.scrollWidth<=controls.clientWidth+1&&[...controls.querySelectorAll('select')].every(n=>r(n).height<=${viewport==='mobile'?38:34}+1&&r(n).right<=r(controls).right+1&&r(n.parentElement.querySelector('span')).bottom<=r(n).top+1)})()`;
+      if (viewport === 'mobile') {
+        await check(`${name} compact editor keeps save and window actions visible`, `(()=>{const m=${primary};return !m.querySelector('.sftp-editor-controls').checkVisibility()&&!m.querySelector('.sftp-editor-options').checkVisibility()&&[...m.querySelectorAll('.sftp-editor-window-controls button,.sftp-editor-modal>.actions button')].filter(e=>e.checkVisibility()).every(e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.top>=0&&r.bottom<=innerHeight})})()`);
+        await shot(`${name}-compact`);
+        await click('sftpEditorOptionsToggle');
+        await check(`${name} options toggle reveals existing preferences`, `${primary}.querySelector('#sftpEditorOptionsToggle').getAttribute('aria-expanded')==='true'&&${primary}.querySelector('.sftp-editor-controls').checkVisibility()&&${primary}.querySelector('.sftp-editor-options').checkVisibility()`);
+      }
+      const headerGeometry = `(()=>{const m=${primary},title=m.querySelector('.sftp-editor-title'),h=title.querySelector('h2'),source=title.querySelector('.sftp-editor-source'),controls=m.querySelector('.sftp-editor-controls'),buttons=m.querySelector('.sftp-editor-window-controls'),r=n=>n.getBoundingClientRect();return r(title).bottom<=r(controls).top+1&&r(h).bottom<=r(source).top+1&&(r(title).right<=r(buttons).left+1||r(title).top>=r(buttons).bottom-1)&&${viewport==='mobile'?"h.title===h.textContent&&source.title===source.textContent":"h.scrollWidth<=h.clientWidth+1&&source.scrollWidth<=source.clientWidth+1"}&&controls.scrollWidth<=controls.clientWidth+1&&[...controls.querySelectorAll('select')].every(n=>r(n).height<=${viewport==='mobile'?38:34}+1&&r(n).right<=r(controls).right+1&&r(n.parentElement.querySelector('span')).bottom<=r(n).top+1)})()`;
       await shot(`${name}-long-header`);
       await check(`${name} long filename and full path stay above compact controls`, headerGeometry);
       const readableControls = `(() => {
@@ -85,7 +91,7 @@ async function runSftpEditorUiScenario({ execute, check, shot, viewport, browser
       await check(`${name} live theme preserves editor`, `(()=>{const node=${primary}.querySelector('#sftpTextEditor');return node===window.__sftpEditorFixture.themeNode&&${primary}.querySelector('.terma-sftp-editor-root').dataset.theme==='${theme==='light'?'dark':'light'}'&&(!node?.__termaAceEditor||node.__termaAceEditor.getTheme()==='ace/theme/${theme==='light'?'tomorrow_night':'textmate'}')})()`);
       await execute(`applyTheme('${theme}');await new Promise(resolve=>setTimeout(resolve,40));`);
       await shot(name);
-      await execute(`const card=${primary}.querySelector('.sftp-editor-modal');card.scrollTop=card.scrollHeight;`);
+      await execute(`const card=${primary}.querySelector('.sftp-editor-body');card.scrollTop=card.scrollHeight;`);
       await shot(`${name}-bottom-actions`);
       await check(`${name} bottom actions remain reachable`, `(()=>{const card=${primary}.querySelector('.sftp-editor-modal'),r=card.getBoundingClientRect();return [...card.querySelectorAll(':scope > .actions > button')].filter(b=>!b.hidden).every(b=>{const p=b.getBoundingClientRect();return p.left>=r.left&&p.right<=r.right&&p.top>=r.top&&p.bottom<=r.bottom})})()`);
       const pointer=await execute(`const r=${primary}.querySelector('#sftpTextClose').getBoundingClientRect();return {x:Math.round(r.x+r.width/2),y:Math.round(r.y+r.height/2)};`);
@@ -100,7 +106,7 @@ async function runSftpEditorUiScenario({ execute, check, shot, viewport, browser
       for(const type of ['keyDown','keyUp'])browser.webContents.sendInputEvent({type,keyCode:'Tab'});await wait();
       await check(`${name} keyboard focus remains visible`, `document.activeElement.id==='sftpTextClose'&&document.activeElement.matches(':focus-visible')&&getComputedStyle(document.activeElement).outlineStyle!=='none'`);
       await shot(`${name}-keyboard-focus`);
-      await execute(`${primary}.querySelector('.sftp-editor-modal').scrollTop=0;`);
+      await execute(`${primary}.querySelector('.sftp-editor-body').scrollTop=0;`);
       await execute(String.raw`const m=${primary},host=m.querySelector('#sftpTextEditor'),ace=host?.__termaAceEditor,textarea=m.querySelector('textarea.code-editor');if(ace)ace.setValue(window.__sftpEditorFixture.content+'\n ',1);else{textarea.value=window.__sftpEditorFixture.content+'\n ';textarea.dispatchEvent(new Event('input',{bubbles:true}))}m.querySelector('#sftpBackupBeforeSave').checked=false;m.querySelector('#sftpEditorLanguage').value='json';`);
       await click('sftpEditorSearchToggle');
       await execute(`const f=window.__sftpEditorFixture,m=${primary},input=m.querySelector('#sftpEditorSearchInput');input.value='draft';input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();input.setSelectionRange(1,3);f.editorNode=m.querySelector('#sftpTextEditor')||m.querySelector('textarea.code-editor');f.card=m.querySelector('.sftp-editor-modal');f.geometry=f.card.getBoundingClientRect().toJSON();await new Promise(resolve=>setTimeout(resolve,160));await setTermaLanguage('${language==='zh-CN'?'en-US':'zh-CN'}',{render:false});`);
@@ -192,6 +198,20 @@ async function runSftpEditorUiScenario({ execute, check, shot, viewport, browser
       await click('sftpEditorMinimize');await wait();
       await check(`${name} minimized shelf restores window`, `(()=>{const m=${primary},hidden=m.querySelector('.sftp-editor-modal').hidden;document.querySelector('.sftp-editor-shelf-item')?.click();return hidden&&!m.querySelector('.sftp-editor-modal').hidden})()`);
       await execute(`const f=window.__sftpEditorFixture;f.mode='pending';${primary}.querySelector('#sftpTextSave').click();await new Promise(resolve=>setTimeout(resolve,30));f.finishSave();await new Promise(resolve=>setTimeout(resolve,50));`);
+      if (viewport==='desktop') {
+        await browser.webContents.debugger.sendCommand('Emulation.setDeviceMetricsOverride',
+          {width:800,height:260,deviceScaleFactor:1,mobile:false});
+        await wait();
+        await check(`${name} short wide viewport keeps actions visible and options compact`, `(()=>{
+          const m=${primary},buttons=[...m.querySelectorAll('.sftp-editor-window-controls button,.sftp-editor-modal>.actions button')].filter(e=>e.checkVisibility());
+          return !m.querySelector('#sftpEditorControls').checkVisibility()
+            &&m.querySelector('#sftpEditorOptionsToggle').checkVisibility()
+            &&buttons.every(e=>{const r=e.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth+1&&r.top>=0&&r.bottom<=innerHeight+1});
+        })()`);
+        await shot(`${name}-short-viewport`);
+        await browser.webContents.debugger.sendCommand('Emulation.clearDeviceMetricsOverride');
+        await wait();
+      }
       await click('sftpTextClose');await wait();
       await check(`${name} window releases after close`, `!${primary}`);
     }
@@ -212,7 +232,7 @@ async function runSftpEditorUiScenario({ execute, check, shot, viewport, browser
   for(const theme of ['light','dark'])for(const language of ['zh-CN','en-US']){
     await execute(`applyTheme('${theme}');await setTermaLanguage('${language}',{render:false});await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));`);
     await check(`SVG ${theme} ${language} labels and preview survive live changes`, `(()=>{const m=document.querySelector('[data-editor-key=fixture-svg]'),preview=m.querySelector('#sftpSvgEditorPreview'),root=m.querySelector('.terma-sftp-editor-root'),mode=m.querySelector('#sftpSvgEditorMode');return root.dataset.theme==='${theme}'&&mode.value==='split'&&mode.getAttribute('aria-label')===tr('sftp:editor.svg_mode')&&[...mode.options].every(option=>option.textContent===tr('sftp:editor.svg_mode_'+option.value))&&!!preview.querySelector('.sftp-svg-editor-preview-stage')?.shadowRoot?.querySelector('#fixture-live-shape')})()`);
-    await check(`SVG ${theme} ${language} controls fit within the editor`, `(()=>{const m=document.querySelector('[data-editor-key=fixture-svg] .sftp-editor-modal'),r=m.getBoundingClientRect();return m.scrollWidth<=m.clientWidth+1&&[...m.querySelectorAll('.sftp-editor-controls select,.sftp-svg-editor-preview-toolbar button')].every(node=>{const b=node.getBoundingClientRect();return b.left>=r.left&&b.right<=r.right+1})})()`);
+    await check(`SVG ${theme} ${language} controls fit within the editor`, `(()=>{const m=document.querySelector('[data-editor-key=fixture-svg] .sftp-editor-modal'),r=m.getBoundingClientRect();return m.scrollWidth<=m.clientWidth+1&&[...m.querySelectorAll('.sftp-editor-controls select,.sftp-svg-editor-preview-toolbar button')].filter(node=>node.checkVisibility()).every(node=>{const b=node.getBoundingClientRect();return b.left>=r.left&&b.right<=r.right+1})})()`);
     await shot(`editor-svg-${language}-${theme}`);
   }
   await execute(`const modal=document.querySelector('[data-editor-key=fixture-svg]'),mode=modal.querySelector('#sftpSvgEditorMode'),preview=modal.querySelector('#sftpSvgEditorPreview'),before=preview.querySelector('[data-svg-preview-zoom-value]').textContent;preview.querySelector('[data-svg-preview-zoom="in"]').click();mode.value='edit';mode.dispatchEvent(new Event('change',{bubbles:true}));await setTermaLanguage('en-US',{render:false});`);

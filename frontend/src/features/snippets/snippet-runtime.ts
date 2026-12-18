@@ -1,3 +1,4 @@
+import {onPageExit} from '@/shared/page-lifecycle';
 import {snippetsServices} from '@/features/snippets/installed-services';
 import { createSnippetHost } from './snippet-host';
 import {showOperationsModal} from '../operations/operations-modal';
@@ -13,7 +14,7 @@ function createRuntime(){const port=createSnippetHost(open, id => service.state.
  async function expand(snippet:model.Snippet,connection:{ssh_host?:string;ssh_user?:string}|null=null,values:Record<string,string>|null=null,steps=true){const fixed=model.clean(snippet),w=model.workflow(fixed.workflow_json);const params=model.parameters(fixed.command,w),resolved=values?{...values}:Object.create(null) as Record<string,string>;const owner=port.scope();if(!values)for(const p of params){const value=await prompt(p.name,p.default,p.secret);if(value===null||!owner()||!port.unlocked())throw Error(port.tr('terminal:snippets.use_cancelled'));resolved[p.name]=value;}if(!steps)fixed.workflow_json=JSON.stringify({...w,steps:[]});return model.expand(fixed,connection,resolved,port.tr);}
  return {service,model,open,expand,navigate:port.navigate,dispose(){binding?.close();service.dispose();}};
 }
-export function installSnippets(){let feature:ReturnType<typeof createRuntime>|undefined;const get=()=>feature||=createRuntime();snippetsServices.termaSnippets={get service(){return get().service;},model,open:(...args)=>get().open(...args),navigate:(...args)=>get().navigate(...args),expand:(...args)=>get().expand(...args)};window.addEventListener('beforeunload',()=>feature?.dispose());}
+export function installSnippets(){let feature:ReturnType<typeof createRuntime>|undefined;const get=()=>feature||=createRuntime();snippetsServices.termaSnippets={get service(){return get().service;},model,open:(...args)=>get().open(...args),navigate:(...args)=>get().navigate(...args),expand:(...args)=>get().expand(...args)};onPageExit(()=>feature?.dispose());}
 
 
 export interface InstalledFeaturesSnippetsSnippetRuntimeServices {

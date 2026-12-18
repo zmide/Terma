@@ -1100,6 +1100,7 @@
     "reason_authorization_required_running": "当前浏览器会话没有桌面集成权限。X Server 正在运行，但启动、停止和本机程序调用只能在 Terma 桌面端执行。",
     "reason_authorization_required": "当前浏览器会话没有桌面集成权限。请在 Terma 桌面端确认临时授权后，再启动 X Server 或调用本机程序。",
     "reason_xserver_ready": "X Server 已就绪",
+    "reason_android_x11_open_required": "请先点击应用顶部的 X11，返回工作区后再启动远程应用。",
     "reason_xserver_display_unavailable": "检测到 X Server，但 DISPLAY 未就绪",
     "reason_xserver_installed_stopped": "X Server 已安装，可由 Terma 启动",
     "reason_xserver_runtime_missing": "当前安装包不包含 X Server 运行时",

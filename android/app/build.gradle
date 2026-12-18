@@ -1,0 +1,96 @@
+plugins {
+    id "com.android.application"
+    id "org.jetbrains.kotlin.android"
+    id "org.jetbrains.kotlin.plugin.compose"
+}
+
+android {
+    namespace "com.zmide.terma"
+    compileSdk 35
+    ndkVersion "27.3.13750724"
+    ndkPath "${System.getenv('TERMA_ANDROID_TOOLS_DIR') ?: 'F:/TermaAndroid'}/toolchains/android-ndk-r27d"
+
+    defaultConfig {
+        applicationId "com.zmide.terma"
+        minSdk 26
+        targetSdk 35
+        versionCode 1080600
+        versionName "1.8.6"
+        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            // Android packages and test builds are arm64-v8a only.
+            abiFilters "arm64-v8a"
+        }
+        externalNativeBuild {
+            cmake {
+                cppFlags "-std=c++20"
+                arguments "-DTERMA_NODE_ROOT=${System.getenv('TERMA_ANDROID_TOOLS_DIR') ?: 'F:/TermaAndroid'}/nodejs-mobile-24"
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+    buildFeatures { compose true; buildConfig true }
+
+    externalNativeBuild {
+        cmake {
+            path "src/main/cpp/CMakeLists.txt"
+            version "3.31.6"
+        }
+    }
+
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging true
+            // Preserve the already audited/stripped engine bytes and their source-delivery digest.
+            keepDebugSymbols += ["**/libterma-x11-engine.so"]
+        }
+    }
+
+    sourceSets {
+        main {
+            jniLibs.srcDirs = ["${System.getenv('TERMA_ANDROID_TOOLS_DIR') ?: 'F:/TermaAndroid'}/nodejs-mobile-24/bin"]
+            jniLibs.srcDirs += ["$buildDir/generated/x11/jniLibs"]
+            assets.srcDirs += ["$buildDir/generated/termaAssets", "$buildDir/generated/x11/assets"]
+        }
+        androidTest {
+            // Optional protocol fixture, prepared explicitly and packaged only in the test APK.
+            jniLibs.srcDirs += ["${System.getenv('TERMA_RDP_BUILD') ?: 'F:/tmp/build/terma-rdp'}/fixture-libs"]
+            // Test-only protocol probes remain separate from audited main X11 assets.
+            jniLibs.srcDirs += ["${System.getenv('TERMA_X11_BUILD') ?: 'F:/tmp/build/terma-x11'}/fixture-libs"]
+            assets.srcDirs += ["${System.getenv('TERMA_X11_BUILD') ?: 'F:/tmp/build/terma-x11'}/fixture-assets"]
+        }
+    }
+}
+
+dependencies {
+    implementation "androidx.activity:activity-compose:1.10.1"
+    implementation "androidx.compose.ui:ui:1.8.2"
+    implementation "androidx.compose.foundation:foundation:1.8.2"
+    implementation "androidx.lifecycle:lifecycle-runtime-compose:2.9.2"
+    implementation "top.yukonga.miuix.kmp:miuix:0.5.1"
+    implementation "com.github.mik3y:usb-serial-for-android:3.12.0"
+    androidTestImplementation "androidx.test:runner:1.6.2"
+    androidTestImplementation "androidx.test.ext:junit:1.2.1"
+}
+
+tasks.register("prepareTermaRuntime", Exec) {
+    workingDir rootProject.projectDir.parentFile
+    commandLine "node", "android/tools/prepare-runtime.cjs"
+}
+tasks.register("prepareTermaX11", Exec) {
+    workingDir rootProject.projectDir.parentFile
+    commandLine "node", "android/tools/prepare-x11-package.cjs"
+}
+tasks.named("preBuild").configure { dependsOn "prepareTermaRuntime", "prepareTermaX11" }

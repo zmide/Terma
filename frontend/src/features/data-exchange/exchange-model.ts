@@ -12,7 +12,7 @@ export interface Candidate extends Record<string,unknown> {path:string;name:stri
 export interface IdentityInfo {items:Candidate[];upload_directory:string}
 export interface Credential {connection_id:number;binding_id?:string;identity_path?:string;identity_name?:string;auth_type?:'key'|'password';password_action?:'preserve'|'clear'|'replace';password?:string;sort_order?:number}
 export interface BindingOptions {subtitle?:string;subtitleKey?:string;finish_label?:string;finishKey?:string;upload_directory?:string;password_replacement_allowed?:boolean}
-export interface Security {encryption_enabled?:boolean;encryption_ready?:boolean}
+export interface Security {encryption_enabled?:boolean;encryption_ready?:boolean;android?:boolean}
 export interface RestoreCheck {restore_token:string;connections:ImportRow[];unresolved_identities?:{connection_id:number}[];encrypted_bundle?:boolean;upload_directory?:string;password_replacement_allowed?:boolean}
 export interface Snapshot {id:string;reason:string;created_at:number|string;counts?:{connections?:number;forwards?:number;templates?:number}}
 export interface Selection {connections:boolean;remote_profiles:boolean;forwards:boolean;command_snippets:boolean;passwords:boolean}

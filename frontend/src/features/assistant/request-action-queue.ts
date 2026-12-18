@@ -153,13 +153,16 @@ const enqueueMcpCalls = (calls:ReturnType<ResponseTools["terminalAiResponseMcpCa
         resultEntry.output = execution.output || "";
         resultEntry.status = execution.unsupported
           ? tr("terminal:ai.mcp_unsupported", {tool:call.tool, defaultValue:`未执行：未发现或未启用工具 ${call.tool}`})
+          : execution.failed
+          ? tr("terminal:ai.task_failed", {defaultValue:"失败"})
           : execution.called
           ? tr("terminal:ai.completed", {defaultValue:"已完成"})
           : execution.denied
             ? tr("terminal:ai.agent_denied", {defaultValue:"用户拒绝执行"})
             : tr("terminal:ai.agent_not_executed", {defaultValue:"未执行"});
-        actionStatus = execution.called ? "success" : execution.denied ? "failed" : "failed";
-        port.tasks.completeAction(key, taskId, taskStep, execution.called ? "success" : execution.denied ? "needs-confirmation" : "failed", execution.called ? "" : resultEntry.status);
+        const success = execution.called && !execution.failed;
+        actionStatus = success ? "success" : "failed";
+        port.tasks.completeAction(key, taskId, taskStep, success ? "success" : execution.denied ? "needs-confirmation" : "failed", success ? "" : resultEntry.status);
       } catch (error) {
         if(!current())return;
         resultEntry.status = String((error instanceof Error ? error.message : "") || tr("terminal:ai.agent_not_executed", {defaultValue:"未执行"}));

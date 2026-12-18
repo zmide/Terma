@@ -3,6 +3,8 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { remotePathOperand, shellQuote, spawnRemote } = require("./sftp-job-paths");
 const { clearSftpJobIssue, setSftpJobIssue } = require("./sftp-job-issues");
+const { renameSftpEntry } = require("./services/sftp-rename-service");
+import type {RenameChannel} from "./services/sftp-rename-service";
 
 function codedSftpJobError(message: string, code: string, params: any = {}) {
   const error: any = new Error(message);
@@ -30,6 +32,7 @@ function createSftpUploadJobs(dependencies: any) {
     invalidateRemoteDirectoryCache,
     jobs,
     notifyEvent,
+    openSftpChannel,
     persistJobs,
     queueTransferJob,
     recordTransferred,
@@ -165,6 +168,13 @@ function createSftpUploadJobs(dependencies: any) {
   function commitUploadTransfer(job: any, generation: number) {
     if (!job || job.status !== "running" || Number(job.upload_generation || 0) !== Number(generation)) return;
     const connection = getSftpConnection(job.connection_id);
+    if (job.exclusive_create) {
+      job.phase = "committing";
+      job.can_pause = false;
+      persistJobs(true);
+      void commitExclusiveUpload(job, generation);
+      return;
+    }
     const child = spawnRemote(connection, uploadRemoteCommitCommand(connection, job));
     job.child = child;
     job.stream = null;
@@ -186,6 +196,24 @@ function createSftpUploadJobs(dependencies: any) {
       finishUploadTransfer(job, "failed", `退出码 ${code ?? ""}${signal ? `，信号 ${signal}` : ""}`, signal ? "sftp_process_exit_with_signal" : "sftp_process_exit", {exit_code:code, signal:signal || ""});
     });
     child.stdin.end();
+  }
+
+  async function commitExclusiveUpload(job: any, generation: number) {
+    let channel: (RenameChannel & {end(): void}) | undefined;
+    try {
+      const current: NonNullable<typeof channel> = await openSftpChannel(job.connection_id);
+      channel = current;
+      const stats = await new Promise<unknown>((resolve, reject) => current.lstat(job.remote_temp_path,
+        (error, value) => error ? reject(error) : resolve(value)));
+      if (!stats || typeof stats !== "object" || !("isFile" in stats) || typeof stats.isFile !== "function" ||
+        !stats.isFile() || !("size" in stats) || stats.size !== job.size) throw new Error("远端上传内容不完整");
+      if (job.status !== "running" || Number(job.upload_generation) !== generation) return;
+      // Reuse SFTP v3's non-replacing rename. No shell check-then-mv race.
+      await renameSftpEntry(channel, job.remote_temp_path, job.remote_path);
+      finishUploadTransfer(job, "done");
+    } catch (error: any) {
+      if (Number(job.upload_generation) === generation) finishUploadTransfer(job, "failed", error.message);
+    } finally { channel?.end(); }
   }
 
   function finishUploadReceiveFailure(job: any, error: any) {
@@ -280,6 +308,7 @@ function createSftpUploadJobs(dependencies: any) {
       privateMode:options.privateMode === true
     });
     job.conflict_mode = options.conflict === "overwrite" ? "overwrite" : "error";
+    job.exclusive_create = options.exclusiveCreate === true;
     jobs.set(job.id, job);
     persistJobs(true);
     queueTransferJob("upload", job, () => resolveTransferWaiters(job), {

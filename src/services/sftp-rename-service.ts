@@ -1,6 +1,6 @@
 import { publicError } from '../public-error';
 
-type RenameChannel = { lstat(path: string, done: (error: any, stats?: unknown) => void): void; rename(from: string, to: string, done: (error?: any) => void): void };
+export type RenameChannel = { lstat(path: string, done: (error: any, stats?: unknown) => void): void; rename(from: string, to: string, done: (error?: any) => void): void };
 export async function renameSftpEntry(channel: RenameChannel, from: string, to: string) {
   if (!from || !to || from.includes('\0') || to.includes('\0')) throw publicError('sftp_invalid_path', '远程路径无效', {}, 400);
   if (from === to) return { ok: true };

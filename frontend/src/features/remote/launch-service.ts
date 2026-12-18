@@ -20,6 +20,8 @@ export interface RemoteLaunchResult {
 }
 
 export interface RemoteLaunchPort extends RemoteClientPort {
+  nativeAndroid?(): boolean;
+  launchAndroidXdmcp?(profile: RemoteProfile): Promise<RemoteLaunchResult>;
   clientReason(item: RemoteClientItem, diagnostics: RemoteClientDiagnostics, protocol: RemoteClientProtocol): string;
   setStatus(state: 'success' | 'error', message: string): void;
   managementConnectionId(profile: RemoteProfile): number;
@@ -46,6 +48,8 @@ export function createRemoteLaunchService(port: RemoteLaunchPort, clients: Remot
 
   function launchStatusMessage(result: RemoteLaunchResult, profile: RemoteProfile) {
     const protocol = String(result.protocol || profile.protocol);
+    if (result.native_android === true) return port.tr(protocol === 'xdmcp'
+      ? 'remote:clients.android_xdmcp_connected' : 'remote:clients.android_rdp_queued');
     if (protocol === 'xdmcp') {
       return port.tr('remote:clients.opened_in', {
         client: result.client || 'X Server',
@@ -110,6 +114,14 @@ export function createRemoteLaunchService(port: RemoteLaunchPort, clients: Remot
       if (!profile || !isLaunchProtocol(profile.protocol)) {
         throw new Error(port.tr('remote:vnc_ui.detached_profile_missing', { defaultValue: '远程连接不存在' }));
       }
+      if (profile.protocol === 'xdmcp' && port.nativeAndroid?.()) {
+        if (!port.launchAndroidXdmcp) throw new Error(port.tr('errors:codes.android_xdmcp_unavailable'));
+        const result = await port.launchAndroidXdmcp(profile);
+        if (!alive) return null;
+        port.setStatus('success', launchStatusMessage(result, profile));
+        port.notify(launchStatusMessage(result, profile), 'success');
+        return result;
+      }
 
       const effectiveClientMode = clientModes.includes(clientModeOverride as RemoteClientMode)
         ? clientModeOverride as RemoteClientMode
@@ -123,7 +135,7 @@ export function createRemoteLaunchService(port: RemoteLaunchPort, clients: Remot
       }
 
       const scopes = profile.protocol === 'xdmcp' ? ['remote-client', 'xserver'] : ['remote-client'];
-      if (!await port.ensureAuthorized(scopes)) return null;
+      if (!(profile.protocol === 'rdp' && port.nativeAndroid?.()) && !await port.ensureAuthorized(scopes)) return null;
 
       if (isClientLaunchProtocol(profile.protocol)) {
         const diagnostics = await clients.diagnostics();
@@ -173,13 +185,17 @@ export function createRemoteLaunchService(port: RemoteLaunchPort, clients: Remot
 
       port.setStatus('success', launchStatusMessage(result, profile));
       port.notify(
-        result.protocol === 'xdmcp'
+        result.native_android === true
+          ? port.tr('remote:clients.android_rdp_queued')
+          : result.protocol === 'xdmcp'
           ? port.tr('remote:clients.xdmcp_started', { defaultValue: '已启动 XDMCP 图形桌面' })
           : port.tr('remote:clients.system_client_opened', { defaultValue: '已打开远程桌面客户端' }),
         'success'
       );
       return result;
     } catch (error) {
+      if (port.nativeAndroid?.() &&
+          (error as {publicCode?: unknown} | null)?.publicCode === 'android_xdmcp_cancelled') return null;
       const message = errorMessage(error, port.tr('remote:clients.launch_failed', { defaultValue: '远程桌面客户端启动失败' }));
       port.setStatus('error', message);
       if (automaticVnc && allowFallback) {

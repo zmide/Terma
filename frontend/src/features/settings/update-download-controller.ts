@@ -6,8 +6,9 @@ import { captureWorkspacePane } from '@/features/workspace/workspace-pane-scope'
 import { confirmModal } from '@/shared/workspace-prompts';
 import { errorMessage } from '../operations/operations-types';
 import { updateManualLinksAllowed } from './update-link-model';
-import { isVerifiedUpdatePackage, updateReleaseIdentity as releaseIdentity, type UpdateConfirmation, type UpdateDownloadStatus, type UpdateProbe, type UpdateRecord, type UpdateTranslate } from './update-status-model';
+import { hasAvailableUpdate, isVerifiedUpdatePackage, updateReleaseIdentity as releaseIdentity, type UpdateConfirmation, type UpdateDownloadStatus, type UpdateProbe, type UpdateRecord, type UpdateTranslate } from './update-status-model';
 import type { SharedApiBridge } from '../../shared/api/bridge';
+import {showUpdatePrompt} from './update-prompts';
 
 type Pane = (action: () => void) => void;
 interface DownloadPort {
@@ -20,6 +21,8 @@ interface DownloadPort {
   confirm: UpdateConfirmation;
   tr: UpdateTranslate;
   notify(message: string, kind: 'success' | 'error'): void;
+  ready?(): Promise<void>;
+  installAndroid?(): void;
 }
 
 type ProbeRequestResult = UpdateProbe & { asset_name?: string; asset_url?: string };
@@ -96,7 +99,7 @@ export function createUpdateDownloadController(port: DownloadPort) {
 
   async function download(redownload = false, confirmAction = port.confirm) {
     const update = port.getUpdate();
-    if (!update || port.isFnos() || downloading || !(update.update_available || update.republished_available)
+    if (!update || port.isFnos() || downloading || !hasAvailableUpdate(update)
       || update.download_status?.state === 'downloading') return;
     downloading = true;
     const inPane = port.capturePane();
@@ -118,6 +121,7 @@ export function createUpdateDownloadController(port: DownloadPort) {
       if (!current()) return;
       port.setProgress(result);
       port.notify(tr('settings:updates.package_verified'), 'success');
+      await port.ready?.();
     } catch (error) {
       if (!current()) return;
       const message = errorMessage(error, tr('settings:updates.unknown_error'));
@@ -156,6 +160,10 @@ export function createUpdateDownloadController(port: DownloadPort) {
       const message = folder ? portable ? 'settings:updates.open_portable_directory_confirm' : 'settings:updates.open_installer_directory_confirm' : 'settings:updates.open_package_confirm';
       if (!await confirmAction(tr(message), tr(folder ? 'settings:auto.update_open_download' : 'settings:auto.update_open_package'),
         tr(folder ? 'settings:updates.open_directory' : 'settings:updates.open_package'), tr('common:actions.cancel')) || target.key !== openTarget(directory)?.key) return;
+      if (!folder && port.getUpdate()?.download_status?.platform === 'android') {
+        port.installAndroid?.();
+        return;
+      }
       await port.request(folder ? '/api/updates/open-directory' : '/api/updates/open', post);
       port.notify(tr(folder ? portable ? 'settings:updates.portable_directory_opened' : 'settings:updates.directory_opened' : 'settings:updates.package_opened'), 'success');
     } catch (error) {
@@ -181,7 +189,9 @@ export function installUpdateDownloads() {
     setProgress: status => settingsServices.termaUpdateStatus.setProgress(status),
     isFnos: () => settingsServices.termaUpdateStatus.isFnos(),
     capturePane: () => captureWorkspacePane(), repaint: () => settingsServices.termaUpdateStatus.repaint(),
-    confirm: (...args) => confirmModal(...args), tr: (key, options) => tr(key, options), notify: (message, kind) => notify(message, kind)
+    confirm: (...args) => confirmModal(...args), tr: (key, options) => tr(key, options), notify: (message, kind) => notify(message, kind),
+    ready: () => showUpdatePrompt(true),
+    installAndroid: () => window.dispatchEvent(new CustomEvent('terma:android-install-update'))
   });
 }
 

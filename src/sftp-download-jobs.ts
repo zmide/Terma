@@ -9,6 +9,9 @@ const { spawnFileRead } = require("./sftp");
 const { clearSftpJobIssue, setSftpJobIssue } = require("./sftp-job-issues");
 const { archiveTarCreateOptions, normalizeArchiveFilenameEncoding, resolveArchiveFilenameEncoding } = require("./sftp-operation-commands");
 const { normalizeDownloadedTarFilenames } = require("./infrastructure/tar-filename-transcoder");
+const { isAndroidDistribution } = require("./infrastructure/distribution-policy");
+const { publishFileNoReplace } = require("./infrastructure/file-publish");
+const { createDownloadNotificationBatchStore } = require("./sftp-download-notification-batches");
 
 function codedSftpJobError(message: string, code: string, params: any = {}) {
   const error: any = new Error(message);
@@ -27,6 +30,14 @@ function throwIfDownloadAborted(signal: any) {
 
 async function moveDownloadedFile(source: string, target: string, signal: any = null) {
   throwIfDownloadAborted(signal);
+  if (isAndroidDistribution()) {
+    publishFileNoReplace(source, target);
+    if (signal?.aborted) {
+      await fsp.unlink(target);
+      throw downloadAbortError();
+    }
+    return;
+  }
   try {
     await fsp.link(source, target);
     try { await fsp.unlink(source); }
@@ -73,12 +84,17 @@ function createSftpDownloadJobs(dependencies: any) {
     persistJobs,
     queueTransferJob,
     readHistory,
+    notificationBatchDirectory,
     recordTransferred,
     releaseTransferSlot,
     resetTransferSpeed,
     updateTransferProgress,
     writeJsonJobs
   } = dependencies;
+  const notificationBatches = createDownloadNotificationBatchStore({
+    filePath:path.join(notificationBatchDirectory, "sftp-download-notification-batches.json"),
+    notifyEvent
+  });
 
   function getRemoteSize(connection: any, remotePath: string) {
     const child = spawnFileRead(connection, `wc -c < ${remotePathOperand(connection, remotePath)}`);
@@ -192,6 +208,7 @@ function createSftpDownloadJobs(dependencies: any) {
 
   function persistAndNotifyDownload(job: any, status: string) {
     persistJobs(status !== "paused");
+    if (notificationBatches.settle(job, status)) return;
     if ((status === "done" || status === "failed") && !job.silent_notifications) {
       notifyEvent({
         type:"sftp",
@@ -207,6 +224,10 @@ function createSftpDownloadJobs(dependencies: any) {
 
   function finalizeDownloadTransfer(job: any, status: string, error = "", errorCode = "", errorParams: any = {}) {
     if (job.status === "cancelled" || job.phase === "cancelling") return false;
+    if (job.notification_batch) {
+      if (job.notification_batch_terminal === status) return false;
+      if (status === "done" || status === "failed") job.notification_batch_terminal = status;
+    }
     if (status === "done") {
       if (job.temp_path && fs.existsSync(job.temp_path)) job.transferred = fs.statSync(job.temp_path).size;
       else if (job.size_known) job.transferred = Math.max(Number(job.transferred || 0), Number(job.size || 0));
@@ -240,6 +261,7 @@ function createSftpDownloadJobs(dependencies: any) {
     job.finished_at = Date.now();
     finishTransferMetrics(job);
     releaseTransferSlot(job);
+    notificationBatches.settle(job, "cancelled");
     persistJobs(true);
   }
 
@@ -288,6 +310,7 @@ function createSftpDownloadJobs(dependencies: any) {
   }
 
   function startLocalDeliveryJob(connectionId: number, remotePaths: unknown, targetDirectory: string, conflictMode = "rename", options: any = {}) {
+    if (options.notificationBatch && (!options.notificationBatch.id || !options.notificationBatch.total)) throw new Error("批量下载参数无效");
     const connection = getSftpConnection(connectionId);
     const paths = Array.isArray(remotePaths) ? remotePaths.map(item => String(item || "")).filter(Boolean) : [];
     const id = crypto.randomUUID();
@@ -328,6 +351,7 @@ function createSftpDownloadJobs(dependencies: any) {
       finished_at:null
     };
     resetTransferSpeed(job);
+    if (options.notificationBatch && !notificationBatches.register(job, options.notificationBatch)) throw new Error("无法登记批量下载");
     jobs.set(id, job);
     persistJobs();
     queueTransferJob("download", job, async () => {
@@ -398,7 +422,7 @@ function createSftpDownloadJobs(dependencies: any) {
         finishTransferMetrics(current);
         releaseTransferSlot(current);
         persistJobs(true);
-        if (!current.silent_notifications) {
+        if (!notificationBatches.settle(current, "done") && !current.silent_notifications) {
           notifyEvent({
             type:"sftp",
             level:"success",
@@ -419,7 +443,7 @@ function createSftpDownloadJobs(dependencies: any) {
         finishTransferMetrics(current);
         releaseTransferSlot(current);
         persistJobs(true);
-        if (!current.silent_notifications) {
+        if (!notificationBatches.settle(current, "failed") && !current.silent_notifications) {
           notifyEvent({
             type:"sftp",
             level:"error",
@@ -444,6 +468,7 @@ function createSftpDownloadJobs(dependencies: any) {
   }
 
   function startDownloadJob(connectionId: number, remotePath: string, options: any = {}) {
+    if (options.notificationBatch && (!options.notificationBatch.id || !options.notificationBatch.total)) throw new Error("批量下载参数无效");
     const connection = getSftpConnection(connectionId);
     const id = crypto.randomUUID();
     const basename = path.posix.basename(String(remotePath || "").replace(/\\/g, "/")) || "download";
@@ -479,6 +504,7 @@ function createSftpDownloadJobs(dependencies: any) {
       finished_at:null
     };
     resetTransferSpeed(job);
+    if (options.notificationBatch && !notificationBatches.register(job, options.notificationBatch)) throw new Error("无法登记批量下载");
     jobs.set(id, job);
     persistJobs();
     queueTransferJob("download", job, () => runDownloadJob(id, true), {phase:"preparing", current:"正在准备下载"});
@@ -653,7 +679,7 @@ function createSftpDownloadJobs(dependencies: any) {
         job.finished_at = Date.now();
         releaseTransferSlot(job);
         persistJobs(true);
-        if (!job.silent_notifications) {
+        if (!notificationBatches.settle(job, "failed") && !job.silent_notifications) {
           notifyEvent({type:"sftp", level:"error", title:"SFTP 下载失败", message:`${job.connection_name} · ${job.label}\n${job.error}`, action:{view:"sftp", connection_id:job.connection_id, sftp_job_id:job.id}}, {cooldown_ms:0});
         }
       }
@@ -687,6 +713,7 @@ function createSftpDownloadJobs(dependencies: any) {
   }
 
   function startArchiveDownloadJob(connectionId: number, remotePaths: unknown, options: any = {}) {
+    if (options.notificationBatch && (!options.notificationBatch.id || !options.notificationBatch.total)) throw new Error("批量下载参数无效");
     const connection = getSftpConnection(connectionId);
     const rawPaths = Array.isArray(remotePaths) ? remotePaths : [];
     const paths = [...new Set(rawPaths.map(item => {
@@ -757,10 +784,29 @@ function createSftpDownloadJobs(dependencies: any) {
       finished_at:null
     };
     resetTransferSpeed(job);
+    if (options.notificationBatch && !notificationBatches.register(job, options.notificationBatch)) throw new Error("无法登记批量下载");
     jobs.set(id, job);
     persistJobs();
     queueTransferJob("download", job, () => prepareArchiveDownloadJob(id), {phase:"archiving", current:"正在远端生成压缩包"});
     return {id, status:job.status, delivery_mode:job.delivery_mode};
+  }
+
+  function settleCancelledDownloadNotification(job: any) {
+    if (!job?.notification_batch || job.notification_batch_terminal) return;
+    notificationBatches.settle(job, "cancelled");
+    job.notification_batch_terminal = "cancelled";
+  }
+
+  function settleFailedDownloadNotification(job: any) {
+    if (!job?.notification_batch || job.notification_batch_terminal) return;
+    notificationBatches.settle(job, "failed");
+    job.notification_batch_terminal = "failed";
+  }
+
+  function resumeDownloadNotification(job: any) {
+    if (!job) return;
+    delete job.notification_batch_terminal;
+    if (job.notification_batch) notificationBatches.reopen(job);
   }
 
   function failArchivePreparation(job: any, error: unknown) {
@@ -778,7 +824,7 @@ function createSftpDownloadJobs(dependencies: any) {
     finishTransferMetrics(job);
     releaseTransferSlot(job);
     persistJobs(true);
-    if (!job.silent_notifications) {
+    if (!notificationBatches.settle(job, "failed") && !job.silent_notifications) {
       notifyEvent({
         type:"sftp",
         level:"error",
@@ -890,7 +936,13 @@ function createSftpDownloadJobs(dependencies: any) {
     getRemoteSize,
     getSftpJobFile,
     cleanupRemoteArchiveArtifact,
+    settleCancelledDownloadNotification,
+    settleFailedDownloadNotification,
+    resumeDownloadNotification,
     markSftpJobDelivered,
+    reconcileDownloadNotificationBatches: notificationBatches.reconcile,
+    sealDownloadNotificationBatch: notificationBatches.seal,
+    downloadNotificationBatch: notificationBatches.snapshot,
     prepareArchiveDownloadJob,
     resumeArchiveDownloadJob,
     runDownloadJob,

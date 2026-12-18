@@ -48,11 +48,25 @@ export function createViewportService(port: ViewportPort) {
     }
   }
 
+  function revealFocusedField() {
+    const field = port.document.activeElement;
+    if (!(field instanceof HTMLElement) || !field.matches('input, textarea, select')) return;
+    const body = field.closest<HTMLElement>('.operations-body');
+    if (!body) return;
+    const area = body.getBoundingClientRect();
+    const rect = field.getBoundingClientRect();
+    const room = area.height - 8;
+    if (room <= 0) return;
+    if (rect.height > room || rect.top < area.top + 4) body.scrollTop += rect.top - area.top - 4;
+    else if (rect.bottom > area.bottom - 4) body.scrollTop += rect.bottom - area.bottom + 4;
+  }
+
   function sync(options: HeightOptions = {}) {
     const visualHeight = Number(port.window.visualViewport?.height || 0);
     const layoutHeight = Number(port.window.innerHeight || 0);
     const visibleHeight = visualHeight || layoutHeight;
     const root = port.document.documentElement;
+    const previousHeight = Number.parseFloat(root.style.getPropertyValue('--visible-viewport-height'));
     if (visibleHeight > 0) {
       root.style.setProperty('--visible-viewport-height', `${Math.round(visibleHeight)}px`);
       root.style.setProperty('--visible-viewport-top', `${Math.max(0, Math.round(port.window.visualViewport?.offsetTop || 0))}px`);
@@ -62,6 +76,11 @@ export function createViewportService(port: ViewportPort) {
     if (!(height > 0)) return;
     root.style.setProperty('--app-height', `${Math.round(height)}px`);
     port.fit();
+    // A scroll-only visualViewport event must not pull the body back to the
+    // previously focused field while the user scrolls to a different input.
+    if (options.force || !Number.isFinite(previousHeight) || Math.abs(visibleHeight - previousHeight) > 1) {
+      revealFocusedField();
+    }
   }
 
   function beginFileDialog() {
@@ -111,6 +130,7 @@ export function createViewportService(port: ViewportPort) {
     listen(port.window.visualViewport, 'scroll', () => sync());
     listen(port.window, 'resize', () => { sync(); port.syncResponsivePane(); });
     listen(port.window, 'orientationchange', () => later(sync, 250));
+    listen(port.document, 'focusin', () => later(revealFocusedField, 80));
     listen(port.window, 'focusout', () => later(sync, 120));
   }
 

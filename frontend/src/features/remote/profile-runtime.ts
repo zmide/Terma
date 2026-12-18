@@ -1,4 +1,5 @@
 import {sharedServices} from '@/shared/installed-services';
+import {otherConnectionsEnabled} from '@/shared/browser-ui';
 import {remoteServices} from '@/features/remote/installed-services';
 import {showOperationsModal} from '../operations/operations-modal';
 import {remoteCredentialsView} from './RemoteCredentialDialog';
@@ -81,6 +82,7 @@ export function installRemoteProfileRuntime() {
   let editor: ReturnType<typeof createRemoteProfileEditor> | undefined;
   const presentation = createRemoteProfilePresentation(host.tr);
   function open(profile: RemoteProfile | null | undefined, options: {forceLaunch?: boolean} = {}) {
+    if (!otherConnectionsEnabled()) return;
     const id = Number(profile?.id);
     if (!profile || !Number.isSafeInteger(id) || id < 1 || !isRemoteProtocol(profile.protocol)) return;
     const workspace = remoteProtocolMeta[profile.protocol].workspace;

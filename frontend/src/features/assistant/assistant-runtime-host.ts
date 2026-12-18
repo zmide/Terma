@@ -80,7 +80,7 @@ export function createAssistantRuntimeHost():AssistantRuntimePort {
       return {sent:Boolean(sent&&block?.id),blockId:block?.id||''};
     },
     checkpointWait:(key,blockId,signal)=>assistantServices.termaAssistant.commands.wait(key,blockId,{signal}),
-    fetch:(payload,signal)=>fetch('/api/ai/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,stream:true}),signal}),
+    fetch:(payload,signal,headers)=>fetch('/api/ai/chat',{method:'POST',headers:{'Content-Type':'application/json',...headers},body:JSON.stringify({...payload,stream:true}),signal}),
     mcpRequest:(path,options={},signal)=>sharedServices.termaWorkspaceRequest(path,{...options,signal}),
     executeCommand:(key,command,options={})=>assistantServices.termaAssistant.commands.execute(key,command,options),
     waitCommand:(key,blockId,signal)=>assistantServices.termaAssistant.commands.wait(key,blockId,{signal}),

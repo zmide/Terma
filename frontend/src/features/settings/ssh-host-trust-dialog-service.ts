@@ -32,22 +32,27 @@ function normalizeChallenge(value: SshHostTrustChallenge | null | undefined): Ss
 }
 
 export function createSshHostTrustDialogService(port: SshHostTrustDialogPort) {
-  function open(input: SshHostTrustChallenge | null | undefined): Promise<SshHostTrustMode> {
+  function open(input: SshHostTrustChallenge | null | undefined, signal?: AbortSignal): Promise<SshHostTrustMode> {
     const challenge = normalizeChallenge(input);
     return new Promise<SshHostTrustMode>(resolve => {
       let settled = false;
+      const abort = () => finish(null);
       const dismiss = () => {
         if (settled) return;
         settled = true;
+        signal?.removeEventListener('abort', abort);
         resolve(null);
       };
       const finish = (value: unknown) => {
         if (settled) return;
         settled = true;
+        signal?.removeEventListener('abort', abort);
         const mode: SshHostTrustMode = value === 'once' || value === 'persist' ? value : null;
         port.close();
         resolve(mode);
       };
+      if (signal?.aborted) { resolve(null); return; }
+      signal?.addEventListener('abort', abort, {once:true});
       port.mount({
         challenge,
         finish,

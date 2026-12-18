@@ -4,6 +4,7 @@ const os = require("node:os");
 const path = require("node:path");
 import { terminalShortcutConfig as terminalShortcuts } from "./shared/terminal-shortcut-config";
 import { defaultTerminalSettings, terminalMouseActions } from "./shared/terminal-settings";
+import { DEFAULT_HOST_PERFORMANCE_REFRESH_INTERVAL_MS, normalizeHostPerformanceRefreshInterval, DEFAULT_HOST_PERFORMANCE_HISTORY_RETENTION_HOURS, normalizeHostPerformanceHistoryRetention } from "./shared/host-performance-config";
 
 const DEFAULT_LISTEN_HOSTS = ["127.0.0.1"];
 const DEFAULT_LISTEN_PORT = 8088;
@@ -445,6 +446,14 @@ function normalizeRuntimeSettings(value: any = {}, fallback: any = {}) {
       fallback.vnc_remote_image_poll_interval_ms ?? DEFAULT_VNC_REMOTE_IMAGE_POLL_INTERVAL_MS,
       "VNC 远端图片检查间隔"
     ),
+    host_performance_refresh_interval_ms: normalizeHostPerformanceRefreshInterval(
+      value.host_performance_refresh_interval_ms,
+      fallback.host_performance_refresh_interval_ms ?? DEFAULT_HOST_PERFORMANCE_REFRESH_INTERVAL_MS
+    ),
+    host_performance_history_hours: normalizeHostPerformanceHistoryRetention(
+      value.host_performance_history_hours,
+      fallback.host_performance_history_hours ?? DEFAULT_HOST_PERFORMANCE_HISTORY_RETENTION_HOURS
+    ),
     listen_hosts: normalizeListenHosts(hostsValue, hostsValue === undefined ? (fallback.listen_hosts ?? DEFAULT_LISTEN_HOSTS) : null),
     listen_port: normalizeListenPort(portValue, portValue === undefined ? (fallback.listen_port ?? DEFAULT_LISTEN_PORT) : null),
     sftp_recycle_bin_enabled: value.sftp_recycle_bin_enabled === undefined
@@ -642,6 +651,8 @@ module.exports = {
   DEFAULT_SFTP_BACKGROUND_STATUS_POLL_INTERVAL_MS,
   DEFAULT_VNC_LOCAL_IMAGE_POLL_INTERVAL_MS,
   DEFAULT_VNC_REMOTE_IMAGE_POLL_INTERVAL_MS,
+  DEFAULT_HOST_PERFORMANCE_REFRESH_INTERVAL_MS,
+  DEFAULT_HOST_PERFORMANCE_HISTORY_RETENTION_HOURS,
   DEFAULT_NOTIFICATION_DISPLAY,
   DEFAULT_TERMINAL_SETTINGS,
   DEFAULT_AI_SETTINGS,

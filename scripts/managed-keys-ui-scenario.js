@@ -19,10 +19,10 @@ async function runManagedKeysUiScenario(window) {
       const click = action => document.querySelector('#sshKeyManagementPanel [data-managed-action="'+action+'"]').click();
       const fixture = {name:'acceptance_key',path:'/fixture/ssh/acceptance_key',scope:'project',type:'Ed25519',bits:256,comment:'Acceptance key',has_passphrase:false};
       try {
-        window.termaRuntimeSettingsModel.snapshot = {...window.termaRuntimeSettingsModel.snapshot,distribution:'fnos'};
+        window.termaRuntimeSettingsModel.snapshot = {...window.termaRuntimeSettingsModel.snapshot,distribution:'fnos',storage_locked:true};
         securitySettings = {...securitySettings,manage_user_ssh_keys_enabled:false};
         api = async (path, options = {}) => {
-          if (path === '/api/runtime-settings') return {...previous.runtimeSettings,distribution:'fnos'};
+          if (path === '/api/runtime-settings') return {...previous.runtimeSettings,distribution:'fnos',storage_locked:true};
           if (path === '/api/security') return {...previous.securitySettings,manage_user_ssh_keys_enabled:false};
           if (path === '/api/managed-keys') return {items:[fixture]};
           if (path === '/api/managed-keys/properties') return options.method === 'PUT' ? {ok:true,item:fixture} : fixture;
@@ -36,7 +36,7 @@ async function runManagedKeysUiScenario(window) {
         for (const language of ['zh-CN','en-US']) {
           await setTermaLanguage(language,{emit:false});
           for (const theme of ['light','dark']) {
-            window.termaRuntimeSettingsModel.snapshot = {...window.termaRuntimeSettingsModel.snapshot,distribution:'fnos'};
+            window.termaRuntimeSettingsModel.snapshot = {...window.termaRuntimeSettingsModel.snapshot,distribution:'fnos',storage_locked:true};
             document.documentElement.dataset.theme = theme;
             window.termaSettingsViews.render();
             const storagePanel = document.querySelector('#settings-general .storage-settings-section');
@@ -181,7 +181,8 @@ async function runManagedKeysUiScenario(window) {
       const requestPort = window.termaWorkspaceRequestPort;
       const original = {fetch:requestPort.fetch, language:document.documentElement.lang, theme:document.documentElement.dataset.theme};
       window.__managedKeyVisual = {
-        name:'acceptance_key', path:'/fixture/ssh/acceptance_key', scope:'project',
+        name:'acceptance_key_with_a_long_unbroken_name_0123456789abcdef0123456789',
+        path:'/fixture/ssh/acceptance_key', scope:'project',
         type:'Ed25519', bits:256, comment:'Acceptance key', has_passphrase:true, fingerprint:'SHA256:FIXTURE'
       };
       requestPort.fetch = (pathname, options) => {
@@ -210,12 +211,24 @@ async function runManagedKeysUiScenario(window) {
             for(let i=0;i<60&&!document.querySelector('#managedKeyComment');i++)await new Promise(resolve=>setTimeout(resolve,25));
             if(!document.querySelector('#managedKeyComment'))throw new Error('Properties screenshot fixture did not open');
             dismissToast();
-            for (let attempt = 0; attempt < 20 && document.querySelector('#toast .toast'); attempt++) {
+            for (let attempt = 0; attempt < 20 && document.querySelector('#toast')?.textContent.trim(); attempt++) {
               await new Promise(resolve=>setTimeout(resolve,40));
             }
-            if (document.querySelector('#toast .toast')) throw new Error('A fixture notification still covers key properties');
+            if (document.querySelector('#toast')?.textContent.trim()) throw new Error('A fixture notification still covers key properties');
+            if (document.documentElement.lang !== ${JSON.stringify(language)} ||
+                document.documentElement.dataset.theme !== ${JSON.stringify(theme)})
+              throw new Error('Key properties appearance does not match its screenshot label');
+            const card = document.querySelector('.ssh-key-properties-modal');
+            if (card.scrollWidth > card.clientWidth + 1) throw new Error('Long key name overflows the properties dialog');
+            for (const button of card.querySelectorAll('button')) {
+              const box = button.getBoundingClientRect();
+              if (box.left < 0 || box.right > innerWidth + 1 || box.bottom > innerHeight + 1)
+                throw new Error('A key properties button is outside the viewport');
+            }
             await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
           })()`);
+          await window.webContents.capturePage();
+          await new Promise(resolve => setTimeout(resolve, 180));
           const image = await window.webContents.capturePage();
           fs.writeFileSync(path.join(directory, `${language}-${theme}-${width}-properties.png`), image.toPNG());
           await execute('closeModal()');

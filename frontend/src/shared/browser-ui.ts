@@ -19,6 +19,18 @@ export function isMobileLayout() {
   return window.matchMedia("(max-width: 760px), (hover: none) and (pointer: coarse)").matches;
 }
 
+export function isAndroidWorkspace() {
+  return typeof document !== 'undefined' && document.documentElement?.dataset.termaDistribution === 'android';
+}
+
+export function otherConnectionsEnabled() {
+  return !isAndroidWorkspace();
+}
+
+export function isDeferredConnectionTab(kind: unknown) {
+  return !otherConnectionsEnabled() && ['remote-edit', 'remote-desktop', 'remote-terminal', 'ftp', 'linux-desktop'].includes(String(kind));
+}
+
 export function keepTerminalKeyboardClosed(event?:Pick<Event,"preventDefault">) {
   event?.preventDefault?.();
 }

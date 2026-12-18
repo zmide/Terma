@@ -2,7 +2,8 @@ import {settingsServices} from '@/features/settings/installed-services';
 import {$} from '@/shared/workspace-dom';
 import {applicationState} from '@/shared/application-state';
 import { workspaceShell } from '@/features/workspace/workspace-shell-controller';
-import type { UpdateRecord } from './update-status-model';
+import { hasAvailableUpdate, type UpdateRecord } from './update-status-model';
+import {showUpdatePrompt} from './update-prompts';
 
 export const updateReadKey = 'termaUpdateReadVersion';
 const legacyReadKey = 'tunneldeskUpdateReadVersion';
@@ -36,8 +37,7 @@ export function createUpdateNotice(port: NoticePort) {
   }
 
   function available() {
-    const update = port.update();
-    return Boolean(update?.update_available || update?.republished_available);
+    return hasAvailableUpdate(port.update());
   }
 
   function visible() {
@@ -87,6 +87,7 @@ export function installUpdateNotice() {
         const dot = $(id);
         if (dot && !dot.closest('[data-terma-shell-owned]')) dot.hidden = !visible;
       }
+      void showUpdatePrompt();
     }
   });
 }

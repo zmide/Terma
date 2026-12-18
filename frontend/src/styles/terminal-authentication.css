@@ -1,0 +1,29 @@
+.terma-operations-root .modal-card.terminal-auth-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+.terminal-auth-head { flex: none; padding: 16px; border-bottom: 1px solid var(--line); }
+.terminal-auth-head h2 { margin: 0; padding: 0; border: 0; font-size: 18px; }
+.terminal-auth-dialog .operations-body { flex: 1 1 auto; padding: 12px 16px; gap: 10px; }
+.terminal-auth-dialog p { margin: 0; overflow-wrap: anywhere; }
+.terminal-auth-instructions { white-space: pre-wrap; }
+.terminal-auth-field { display: grid; gap: 5px; min-width: 0; }
+.terminal-auth-field span { overflow-wrap: anywhere; }
+.terminal-auth-field input { min-width: 0; width: 100%; }
+.terma-operations-root .modal-card.terminal-auth-dialog > .actions:not(:has(~ :not(.dialog-window-resize))) {
+  position: static;
+  flex: none;
+  margin: 0;
+  padding: 10px 16px;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+@media (max-height: 500px) {
+  .terminal-auth-head { padding: 8px 12px; }
+  .terminal-auth-head h2 { font-size: 16px; }
+  .terminal-auth-dialog .operations-body { padding: 8px 12px; }
+}

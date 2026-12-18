@@ -1,4 +1,5 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),path=require('node:path');
+const {installSshOperationUiFixture}=require('./ssh-operation-ui-fixture');
 async function runM6ForwardPagesUiScenario(browser,{viewport='desktop'}={}){
   const directory=path.join(process.env.TERMA_FORWARD_VISUAL_DIR||path.join(process.cwd(),'data/m6-forward-pages-visual'),viewport);fs.mkdirSync(directory,{recursive:true});
   const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms));let evaluationId=0;
@@ -54,6 +55,7 @@ const clickExpression=async expr=>{const p=await evaluate(`const node=${expr};if
       const rule=url.match(/^\\/api\\/forwards\\/(\\d+)(?:\\/(start|stop))?$/);if(rule){const c=connections.find(c=>c.forwards.some(v=>v.id===Number(rule[1]))),v=c?.forwards.find(v=>v.id===Number(rule[1]));if(options.method==='DELETE')c.forwards=c.forwards.filter(item=>item.id!==Number(rule[1]));if(options.method==='PUT')Object.assign(v,data);else if(rule[2])v.status=rule[2]==='start'?'running':'stopped';return {restarted:options.method==='PUT'&&v?.status==='running'};}
       const add=url.match(/^\\/api\\/connections\\/(\\d+)\\/forwards$/);if(add){const c=connections.find(c=>c.id===Number(add[1]));const v={id:799+f.calls.filter(c=>/\\/connections\\/\\d+\\/forwards$/.test(c.url)).length,connection_id:c.id,status:'stopped',...data};c.forwards.push(v);return {id:v.id};}return {};
     }return f.api(url,options);};
+    f.WebSocket=(${installSshOperationUiFixture.toString()})((...args)=>api(...args));
     window.termaWorkspaceRefresh.load=async()=>{if(f.reloadError||f.mode==='error')throw Error('Review refresh error');window.termaForwardPages.refresh();};notify=(...args)=>f.notices.push(args);copyText=async value=>f.copied.push(value);window.termaLogReader.feature().service.date=value=>f.logs.push(value);f.reset();
   `);
   try{for(const theme of ['light','dark'])for(const language of ['zh-CN','en-US']){
@@ -162,7 +164,7 @@ const clickExpression=async expr=>{const p=await evaluate(`const node=${expr};if
     await mark(`${name}:before-empty`);await evaluate(`connections=[];window.termaForwardPages.refresh();`);await shot(name+'-empty');await mark(`${name}:complete`);
   }}finally{
     fs.writeFileSync(path.join(directory,'report.json'),JSON.stringify({checks:report.length,screenshots,report},null,2));
-    await evaluate(`window.termaForwardPages.release();const f=window.__forwardQa;api=f.api;window.termaWorkspaceRefresh.load=f.loadAll;connections=f.connections;forwardTemplates=f.forwardTemplates;notify=f.notify;copyText=f.copyText;window.termaLogReader.feature().service.date=f.openSystemLogAt;closeModal();delete window.__forwardQa;`);
+    await evaluate(`window.termaForwardPages.release();const f=window.__forwardQa;api=f.api;window.WebSocket=f.WebSocket;window.termaWorkspaceRefresh.load=f.loadAll;connections=f.connections;forwardTemplates=f.forwardTemplates;notify=f.notify;copyText=f.copyText;window.termaLogReader.feature().service.date=f.openSystemLogAt;closeModal();delete window.__forwardQa;`);
   }
   return {scenario:'m6-forward-pages',viewport,checks:report.length,screenshots};
 }

@@ -166,7 +166,9 @@ export function createRemoteDesktopWorkspace(port: DesktopWorkspacePort) {
     const mode = tr(embeddedVnc ? 'remote:auto.embedded_novnc' : usesTigerVnc ? 'remote:auto.bundled_tigervnc' : 'remote:auto.system');
     port.render(target, {
       profileId: id, protocol, name: profile.name || '', endpoint: port.endpoint(profile), icon: meta.icon, actions,
-      jumpActions: port.jumpActions(profile), help: tr(`remote:auto.${protocol}_launch_help`, {mode}),
+      jumpActions: port.jumpActions(profile), help: tr((protocol === 'rdp' || protocol === 'xdmcp')
+        && document.documentElement.dataset.termaDistribution === 'android'
+        ? `remote:auto.android_${protocol}_launch_help` : `remote:auto.${protocol}_launch_help`, {mode}),
       state, authorizationPort: {tr}
     });
   }
@@ -239,7 +241,7 @@ export function createRemoteDesktopWorkspace(port: DesktopWorkspacePort) {
       await scope.paint(renderScope, async target => {
         if (!isCurrentProfile() || !target.querySelector('#remoteDesktopStatus')) return;
         const scopes = protocol === 'xdmcp' ? ['remote-client', 'xserver'] : ['remote-client'];
-        const authorization = embeddedVnc ? null : {
+        const authorization = embeddedVnc || result.diagnostics[protocol]?.native_android === true ? null : {
           status: result.diagnostics, scopes, refreshTarget: 'remote-profile', remoteProfileId: id
         };
         refreshStatus = () => {

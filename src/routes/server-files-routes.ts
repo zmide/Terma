@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { IncomingMessage, ServerResponse } from "node:http";
 import { pipeline } from "node:stream/promises";
-import { listServerFiles, mutateServerFiles, readServerText, writeServerText, serverFilePath, serverFileTree, serverFileName, resolveServerDirectory, validateServerReceiveTarget } from "../services/server-files-service";
+import { listServerFiles, mutateServerFiles, readServerText, writeServerText, serverFilePath, serverFileTree, serverFileName, resolveServerDirectory, validateServerReceiveTarget, commitServerFileUpload } from "../services/server-files-service";
 import { publicError } from "../public-error";
 import { assertServerFilesAccess } from '../services/server-files-access';
 const security = require("../security");
@@ -46,17 +46,14 @@ export async function handleServerFilesRoutes(req: IncomingMessage, res: ServerR
     const directory = serverFilePath(value);
     const name = serverFileName(url.searchParams.get("name"));
     const virtual = value+"/"+name;
-    const target = serverFilePath(virtual,{missing:true,mutable:true});
+    serverFilePath(virtual,{missing:true,mutable:true});
     const temporary = path.join(directory,".terma-upload-"+require("node:crypto").randomUUID());
     let bytes = 0;
     try {
       const output = fs.createWriteStream(temporary,{flags:"wx",mode:0o600});
       req.on("data",(chunk: Buffer) => {bytes += chunk.length; if (bytes > 1024*1024*1024) req.destroy();});
       await pipeline(req,output);
-      serverFilePath(virtual,{missing:true,mutable:true});
-      // Linking the completed private temporary file avoids overwriting an
-      // existing destination, including one created during the upload.
-      fs.linkSync(temporary,target);
+      commitServerFileUpload(temporary,virtual);
       dependencies.sendJson(res,{ok:true});
     } finally {try {fs.unlinkSync(temporary);} catch {}}
     return true;

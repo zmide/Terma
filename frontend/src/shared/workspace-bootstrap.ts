@@ -10,19 +10,22 @@ import {x11Services} from '@/features/x11/installed-services';
 import {snippetsServices} from '@/features/snippets/installed-services';
 import {dataExchangeServices} from '@/features/data-exchange/installed-services';
 import {sharedServices} from '@/shared/installed-services';
+import {termaApi} from '@/shared/api/client';
 import {connectionsServices} from '@/features/connections/installed-services';
 import {settingsServices} from '@/features/settings/installed-services';
 import {applicationState} from '@/shared/application-state';
 import {setTermaLanguage,tr} from '@/shared/i18n/workspace-bootstrap';
-import {preferredTheme,applyTheme} from '@/shared/theme-runtime';
+import {preferredTheme,applyTheme,toggleTheme} from '@/shared/theme-runtime';
 import {syncViewportHeight,bindNativeFileDialogViewportRecovery} from '@/shared/viewport-service';
 import {hideActionMenu} from '@/shared/action-menu';
 import {refreshIcons} from '@/shared/ui/icon-service';
 import {isMobileLayout} from '@/shared/browser-ui';
 import {pollNotifications,notify} from '@/features/efficiency/notification-actions';
 import {terminalSessions} from '@/features/terminal/terminal-session-state';
+import {resumeDisconnectedTerminals} from '@/features/terminal/terminal-connection-runtime';
 import { syncResponsivePane } from '@/features/workspace/workspace-dock-runtime';
 import { installWorkspaceShell } from '@/features/workspace/workspace-shell-controller';
+import { refreshWorkspaceLanguage } from '@/features/workspace/workspace-language';
 import { runtimePreferences } from '@/features/settings/runtime-settings-model';
 import type {TerminalOutputFlowSession} from '../features/terminal/terminal-output-flow-service';
 import {installApplicationLifecycleService, type ApplicationDesktopEvents} from './application-lifecycle-service';
@@ -38,6 +41,22 @@ interface WorkspaceTaskLifecycle {
 }
 
 function bindWorkspaceEvents(tasks: WorkspaceTaskLifecycle) {
+  if (document.documentElement.dataset.termaDistribution === 'android') {
+    window.addEventListener('terma:android-workspace-setting', event => {
+      const action = (event as CustomEvent<unknown>).detail;
+      if (action === 'theme') toggleTheme();
+      else if (action === 'language') void settingsServices.termaLanguageSettings.toggle();
+        else if (action === 'general' || action === 'about') {
+          void settingsServices.termaSettingsNavigation.open(action === 'about' ? 'settings-about' : 'settings-general');
+      }
+    });
+    window.addEventListener('terma:android-open-files', event => {
+      const path = (event as CustomEvent<unknown>).detail;
+      if (typeof path === 'string' && (path === '' || /^\/[a-f0-9]{16}$/.test(path)))
+        void filesServices.termaLocalFileRuntime.pages.open(path, true, '', 'server');
+    });
+    document.documentElement.dataset.termaAndroidWorkspaceReady = 'true';
+  }
   const dismissMenus = () => {hideActionMenu(); batchServices.termaBatch.hideContext(); filesServices.termaSftpEntryActions.menu.close(); workspaceServices.termaWorkspaceTabActions?.hideMenu();};
   document.addEventListener('contextmenu', event => batchServices.termaBatch.context(event));
   document.getElementById('modal')?.addEventListener('click', event => {
@@ -62,6 +81,10 @@ function startApplicationLifecycle() {
     window, document,
     desktop: () => window.termaDesktop as ApplicationDesktopEvents | undefined,
     refreshTerminals: () => terminalServices.termaTerminalOutputFlow?.resumeSessions(terminalSessions.values()),
+    resumeDisconnectedTerminals,
+    resumeDisconnectedForwards: document.documentElement.dataset.termaDistribution === 'android'
+      ? () => termaApi.request('/api/forwards/restore', {method:'POST', body:{}})
+      : undefined,
     syncVncClipboard: () => remoteServices.termaVncRuntime?.syncImagesAfterFocus(),
     openRemoteProfile(id) {
       if (!remoteServices.termaRemoteProfiles) return false;
@@ -147,8 +170,7 @@ export async function startWorkspace(tasks: WorkspaceTaskLifecycle) {
         const initialLanguage = document.documentElement.lang;
         await Promise.all([sharedServices.termaWorkspaceRefresh.load(), settingsServices.termaRuntimeReader.load()]);
         if (document.documentElement.lang !== initialLanguage) {
-          connectionsServices.termaConnectionViews?.renderExplorerTools();
-          connectionsServices.termaConnectionViews?.renderConnections();
+          refreshWorkspaceLanguage();
         }
       },
       async restore() {await restoreWorkspace(detachedProfileId);}

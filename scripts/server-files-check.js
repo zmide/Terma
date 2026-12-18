@@ -19,6 +19,17 @@ try {
   assert.throws(()=>files.resolveServerDirectory(process.env.TERMA_DATA_DIR));
   assert.throws(()=>files.resolveServerDirectory(os.homedir()));
   files.mutateServerFiles('create',{directory:prefix,name:'中文目录',type:'dir'});
+  const uploadTemporary=path.join(authorized,'.terma-upload-'+require('node:crypto').randomUUID());
+  fs.writeFileSync(uploadTemporary,'completed upload');
+  files.commitServerFileUpload(uploadTemporary,prefix+'/uploaded.txt');
+  fs.unlinkSync(uploadTemporary);
+  assert.equal(files.readServerText(prefix+'/uploaded.txt'),'completed upload');
+  fs.writeFileSync(uploadTemporary,'must not overwrite');
+  assert.throws(()=>files.commitServerFileUpload(uploadTemporary,prefix+'/uploaded.txt'),error=>error.statusCode===409);
+  assert.equal(files.readServerText(prefix+'/uploaded.txt'),'completed upload');
+  assert.throws(()=>files.commitServerFileUpload(uploadTemporary,prefix+'/中文目录/other.txt'));
+  fs.unlinkSync(uploadTemporary);
+  files.mutateServerFiles('delete',{paths:[prefix+'/uploaded.txt']});
   files.mutateServerFiles('create',{directory:prefix+'/中文目录',name:'test.txt',type:'file'});
   const file=prefix+'/中文目录/test.txt';
   files.writeServerText(file,'test 中文\n');assert.equal(files.readServerText(file),'test 中文\n');
@@ -64,6 +75,27 @@ try {
   process.env.TERMA_DISTRIBUTION='fnos';
   assert.equal(files.serverFileRoots().some(item=>item.root_kind==='system'),false,'fnOS must retain platform folder authorization');
   assert.throws(()=>files.resolveServerDirectory(temporary));
+  const platform=Object.getOwnPropertyDescriptor(process,'platform');
+  try {
+    Object.defineProperty(process,'platform',{value:'android',configurable:true});
+    process.env.TERMA_DISTRIBUTION='android';
+    process.env.TERMA_FILE_ROOTS=JSON.stringify([temporary,authorized,path.parse(temporary).root]);
+    const androidRoots=files.serverFileRoots();
+    assert.equal(androidRoots.length,1,'Android file paths must stay inside the dedicated workspace');
+    assert.equal(androidRoots[0].root_kind,'workspace');
+    assert.equal(androidRoots[0].directory,fs.realpathSync(path.join(process.env.TERMA_DATA_DIR,'files')));
+    for(const outside of [temporary,authorized,process.env.TERMA_DATA_DIR,process.env.TERMA_SSH_DIR,os.homedir()]) {
+      assert.throws(()=>files.resolveServerDirectory(outside),'Android must not expose app-private or system paths');
+    }
+    assert.throws(()=>files.serverFilePath('/'+systemRoot.id));
+    const androidPrefix='/'+androidRoots[0].id;
+    files.mutateServerFiles('create',{directory:androidPrefix,name:'android.txt',type:'file'});
+    files.writeServerText(androidPrefix+'/android.txt','scoped workspace 中文');
+    assert.equal(files.readServerText(androidPrefix+'/android.txt'),'scoped workspace 中文');
+    files.mutateServerFiles('delete',{paths:[androidPrefix+'/android.txt']});
+  } finally {
+    Object.defineProperty(process,'platform',platform);
+  }
   console.log('Server files passed: authorized roots, virtual paths, CRUD, Unicode, text limits, protected roots, root deletion, symlinks and hardlinks');
 } finally {
   try{require('../dist/db').closeDatabase();}catch{}

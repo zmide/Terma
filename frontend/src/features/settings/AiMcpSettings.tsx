@@ -68,7 +68,7 @@ function McpEditor({text, locked, onSave}: {text:Translate; locked:boolean; onSa
 }
 
 export const AiMcpSettings = defineComponent({
-  props:{tr:{type:Function,required:true}, saving:Boolean},
+  props:{tr:{type:Function,required:true}, saving:Boolean, android:Boolean},
   setup(props) {
     const text:Translate = (key, options) => props.tr(key.includes(':') ? key : `settings:ai.${key}`, options);
     const locked = () => props.saving || Boolean(mcpDraft.busy);
@@ -96,10 +96,11 @@ export const AiMcpSettings = defineComponent({
     </Fragment>;
     return () => <fieldset class="terminal-ai-skills" data-terma-managed-fields>
       <legend>{text('mcp')}</legend>
+      {props.android ? <div class="muted terminal-ai-mcp-platform-hint">{text('mcp_android_hint')}</div> :
       <div class="terminal-ai-mcp-presets"><span>{text('mcp_presets')}</span>
         {Object.entries(mcpPresets).map(([id,preset]) => <TermaButton key={id} type="button" data-mcp-preset={id} disabled={locked()}
           onClick={(event: MouseEvent) => {applyMcpPreset(preset); void focusEditor(event.currentTarget as HTMLElement);}}>{preset.name}</TermaButton>)}
-      </div>
+      </div>}
       <div id="terminalAiMcpList" class="terminal-ai-mcp-list">{mcpDraft.servers.map(row)}</div>
       <McpEditor text={text} locked={locked()} onSave={() => {if (!locked()) void saveMcpEditor(props.tr as Translate);}}/>
       <div class="muted">{text('mcp_hint')}</div>

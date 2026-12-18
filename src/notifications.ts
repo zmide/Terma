@@ -1,6 +1,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { DATA_DIR } = require("./config");
+const { compareNotificationIds, normalizeNotificationId, notificationIdText } = require("./shared/notification-id");
 
 const NOTIFICATION_FILE = path.join(DATA_DIR, "notifications.json");
 const STATE_FILE = path.join(DATA_DIR, "notification-state.json");
@@ -158,14 +159,29 @@ function saveState() {
   writeJson(STATE_FILE, { active: [...activeIssues] });
 }
 
-function nextId() {
+function nextId(events: any[] = readEvents()) {
   seq = (seq + 1) % 100000;
-  return Date.now() * 100000 + seq;
+  // Decimal text stays exact above Number.MAX_SAFE_INTEGER. Stay above legacy
+  // rounded numbers too, so upgrading cannot hide the first new event.
+  let candidate = BigInt(Date.now()) * 100000n + BigInt(seq);
+  for (const event of events) {
+    const id = notificationIdText(event?.id);
+    if (id && BigInt(id) >= candidate) candidate = BigInt(id) + 1n;
+    // Renderers before this fix rounded numeric IDs when saving their cursor.
+    // Never issue a new ID below (or equal to) that rounded high-water mark.
+    const numeric = id ? Number(id) : 0;
+    if (Number.isFinite(numeric) && numeric > Number.MAX_SAFE_INTEGER) {
+      const rounded = BigInt(numeric);
+      if (rounded >= candidate) candidate = rounded + 1n;
+    }
+  }
+  return normalizeNotificationId(candidate.toString());
 }
 
 function addNotification(event) {
+  const events = readEvents();
   const item = {
-    id: nextId(),
+    id: nextId(events),
     time: Date.now(),
     type: event.type || "system",
     level: event.level || "info",
@@ -175,7 +191,6 @@ function addNotification(event) {
     action: event.action || null,
     ...(event.silent === true ? {silent:true} : {})
   };
-  const events = readEvents();
   events.push(item);
   writeEvents(events);
   if (!item.silent) appendNotificationSystemLog(`通知：${item.title}${item.message ? `：${item.message}` : ""}`);
@@ -221,10 +236,12 @@ function clearIssue(key: string) {
   lastSent.delete(key);
 }
 
-function listNotifications(since = 0, language = "zh-CN") {
-  const minId = Number(since || 0);
+function listNotifications(since: number | string = 0, language = "zh-CN") {
+  const requested = typeof since === "string" ? since.trim() : since;
+  if (requested !== 0 && requested !== "" && !notificationIdText(requested)) return [];
+  const minId = normalizeNotificationId(requested);
   return readEvents()
-    .filter((event) => Number(event.id) > minId)
+    .filter((event) => compareNotificationIds(event.id, minId) > 0)
     .map((event) => localizeNotificationEvent(event, language));
 }
 

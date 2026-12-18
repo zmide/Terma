@@ -5,6 +5,9 @@ const { appendSystemLog, appendTerminalLog, createTerminalLog } = require("./log
 const { publicError } = require("./public-error");
 const { WebSocketFrameParser, closeWebSocket, sendWebSocketFrame, validateWebSocketUpgrade, websocketAccept } = require("./websocket");
 const { formatRemoteEndpoint } = require("./remote-host");
+const {isAndroidDistribution} = require("./infrastructure/distribution-policy");
+const {requireAndroidLocalHardwareRequest} = require("./infrastructure/android-local-request");
+const {createAndroidSerialPort} = require("./services/android-serial-service");
 
 const sessions = new Set();
 const IAC = 255;
@@ -32,13 +35,27 @@ function remoteTerminalSessionText(session, chinese, english) {
   return remoteTerminalUiText(session?.language, chinese, english);
 }
 
+let androidSerialPort;
 function serialRuntime() {
   try {
+    if (isAndroidDistribution()) {
+      androidSerialPort ||= createAndroidSerialPort((process as unknown as {
+        _linkedBinding(name: string): import("./services/android-serial-service").AndroidSerialBinding
+      })._linkedBinding("terma_usb_serial"));
+      return {available:true, SerialPort:androidSerialPort, error:""};
+    }
     const value = require("serialport");
     return {available:Boolean(value?.SerialPort), SerialPort:value.SerialPort, error:""};
   } catch (error) {
     return {available:false, SerialPort:null, error:error.message || String(error)};
   }
+}
+
+function serialOptions(options) {
+  return {path:options.path, baudRate:Number(options.baud_rate || 115200),
+    dataBits:Number(options.data_bits || 8), stopBits:Number(options.stop_bits || 1),
+    parity:String(options.parity || "none"), rtscts:Boolean(options.rts_cts),
+    xon:Boolean(options.xon), xoff:Boolean(options.xoff), autoOpen:false};
 }
 
 async function listSerialPorts() {
@@ -82,11 +99,7 @@ async function testRemoteTerminalProfile(id) {
   if (!runtime.available) throw publicError("SERIAL_RUNTIME_UNAVAILABLE", `串口组件不可用：${runtime.error || "serialport 未安装"}`, {detail:runtime.error || "serialport 未安装"});
   try {
     await new Promise((resolve, reject) => {
-      const port = new runtime.SerialPort({
-        path:profile.options.path,
-        baudRate:Number(profile.options.baud_rate || 115200),
-        autoOpen:false
-      });
+      const port = new runtime.SerialPort(serialOptions(profile.options));
       port.open(error => {
         if (error) return reject(error);
         port.close(closeError => closeError ? reject(closeError) : resolve(null));
@@ -252,17 +265,7 @@ function connectSerial(session) {
   const runtime = serialRuntime();
   if (!runtime.available) throw new Error(remoteTerminalSessionText(session, `串口组件不可用：${runtime.error || "serialport 未安装"}`, `Serial support is unavailable: ${runtime.error || "serialport is not installed"}`));
   const options = session.profile.options;
-  const port = new runtime.SerialPort({
-    path:options.path,
-    baudRate:Number(options.baud_rate || 115200),
-    dataBits:Number(options.data_bits || 8),
-    stopBits:Number(options.stop_bits || 1),
-    parity:String(options.parity || "none"),
-    rtscts:Boolean(options.rts_cts),
-    xon:Boolean(options.xon),
-    xoff:Boolean(options.xoff),
-    autoOpen:false
-  });
+  const port = new runtime.SerialPort(serialOptions(options));
   session.transport = port;
   port.open(error => {
     if (error) {
@@ -272,7 +275,11 @@ function connectSerial(session) {
     updateRemoteProfileUsage(session.profile.id);
     emitOutput(session, `${remoteTerminalSessionText(session, `已打开串口 ${options.path} · ${options.baud_rate} baud`, `Opened serial port ${options.path} · ${options.baud_rate} baud`)}\r\n`);
   });
-  port.on("data", data => emitOutput(session, data));
+  port.on("data", data => {
+    if (isAndroidDistribution() && session.socket.writableLength > 1024 * 1024)
+      return closeRemoteTerminalSession(session, remoteTerminalSessionText(session, "接收缓冲已满", "Receive buffer is full"));
+    emitOutput(session, data);
+  });
   port.on("error", error => emitOutput(session, `\r\n${remoteTerminalSessionText(session, "串口错误", "Serial-port error")}: ${error.message}\r\n`));
   port.on("close", () => closeRemoteTerminalSession(session, remoteTerminalSessionText(session, "串口会话已结束", "Serial-port session ended")));
 }
@@ -302,6 +309,7 @@ function handleRemoteTerminalUpgrade(req, socket) {
     const url = new URL(req.url, "http://terma.invalid");
     language = normalizeRemoteTerminalLanguage(url.searchParams.get("language"));
     const profile = remoteTerminalProfile(Number(url.searchParams.get("id")), language);
+    if (profile.protocol === "serial") requireAndroidLocalHardwareRequest(req);
     socket.write([
       "HTTP/1.1 101 Switching Protocols",
       "Upgrade: websocket",

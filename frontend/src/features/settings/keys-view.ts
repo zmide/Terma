@@ -7,7 +7,8 @@ import { ManagedKeysList } from './ManagedKeysList';
 import { keyManagementText, loadManagedKeys, setManageUserKeys, startManagedKeyImport } from './managed-key-settings';
 export function managedKeyManagementView(scope: SettingsViewPort, settings: any = {}): VNodeChild {
     const managedByFnos = scope.runtimeSettings?.distribution === 'fnos';
-    const enabled = !managedByFnos && settings.manage_user_ssh_keys_enabled === true;
+    const managed = managedByFnos || scope.runtimeSettings?.distribution === 'android';
+    const enabled = !managed && settings.manage_user_ssh_keys_enabled === true;
     const t = keyManagementText(scope.tr);
     return [h("section", {
             "class": "ssh-key-management-panel", "id": "sshKeyManagementPanel"
@@ -38,10 +39,10 @@ export function managedKeyManagementView(scope: SettingsViewPort, settings: any 
                 "class": "ssh-key-management-scope"
             }, [h("div", {}, [h("strong", {}, [t('user_scope', '用户 ~/.ssh')]), h("span", {
                         "class": "muted"
-                    }, [managedByFnos ? t('fnos_scope_hint', '飞牛应用仅管理 Terma 密钥目录，请将私钥导入上方目录。') : t('user_scope_hint', '开启后可查看、导入和部署用户目录中的密钥')])]), h("label", {
+                    }, [scope.runtimeSettings?.distribution === 'android' ? scope.tr('errors:backend.android_storage_managed') : managedByFnos ? t('fnos_scope_hint', '飞牛应用仅管理 Terma 密钥目录，请将私钥导入上方目录。') : t('user_scope_hint', '开启后可查看、导入和部署用户目录中的密钥')])]), h("label", {
                     "class": "switch-row", 'data-terma-managed-fields': ''
                 }, [h("input", {
-                        "id": "manageUserSshKeysEnabled", "type": "checkbox", checked: enabled, disabled: managedByFnos,
+                        "id": "manageUserSshKeysEnabled", "type": "checkbox", checked: enabled, disabled: managed,
                         onChange: (event: Event) => setManageUserKeys(event, scope.settingsRoot)
                     }), h("span", {
                         "class": "switch-track", "aria-hidden": "true"

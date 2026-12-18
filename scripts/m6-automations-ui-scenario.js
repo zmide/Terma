@@ -73,6 +73,19 @@ async function runM6AutomationsUiScenario(browser,{viewport='desktop'}={}){
       await click('.automation-row:first-child .danger');await shot(prefix+'-delete-confirm');await click('#automationConfirm');await shot(prefix+'-delete-error');
       browser.webContents.sendInputEvent({type:'keyDown',keyCode:'Escape'});await delay(50);await check(prefix+' escape preserves manager',`!document.querySelector('[data-automation-layer]')&&document.querySelector('.automation-list')`);
       await execute(`window.__automationFixture.writeMode='normal';await window.termaSftpWorkflow.automation.edit(1);`);await shot(prefix+'-form-initial');
+      const contentBounds=browser.getContentBounds();
+      try{
+        await click('#sftpAutomationExcludes');
+        browser.setContentSize(contentBounds.width,220);await delay(120);
+        await shot(prefix+'-form-short');
+        await check(prefix+' short viewport retains focused input',`(()=>{
+          const field=document.querySelector('#sftpAutomationExcludes'),r=field.getBoundingClientRect(),
+            body=field.closest('form').getBoundingClientRect();
+          // Windows can round the requested client size by two DIP at this scale.
+          return innerHeight<=224&&document.activeElement===field&&r.top>=body.top&&
+            r.bottom<=body.bottom+1&&r.top>=0&&r.bottom<=innerHeight;
+        })()`);
+      }finally{browser.setContentSize(contentBounds.width,contentBounds.height);await delay(120);}
       if(theme==='dark')await check(prefix+' input surface is neutral and distinct',`(()=>{const channels=node=>getComputedStyle(node).backgroundColor.match(/[0-9.]+/g)?.slice(0,3).map(Number)||[];const field=channels(document.querySelector('#sftpAutomationName')),panel=channels(document.querySelector('.automation-modal'));return field.length===3&&panel.length===3&&Math.max(...field)-Math.min(...field)<=2&&field.reduce((a,b)=>a+b,0)>panel.reduce((a,b)=>a+b,0)+18;})()`);
       await click('#sftpAutomationName');browser.webContents.insertText(' draft');
       await execute(`window.__automationFixture.expectedName=document.querySelector('#sftpAutomationName').value;document.querySelector('#sftpAutomationName').setSelectionRange(2,6);const form=document.querySelector('.automation-form');form.scrollTop=20;window.__automationFixture.formScroll=form.scrollTop;await setTermaLanguage('${other}',{render:false});await setTermaLanguage('${language}',{render:false});`);

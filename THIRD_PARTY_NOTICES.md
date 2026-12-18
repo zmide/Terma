@@ -4,6 +4,21 @@ Terma includes or integrates the following third-party components in addition to
 
 The fnOS FPK distributes the Web backend, browser assets and production npm dependencies. It uses the separately installed fnOS Node.js runtime and does not bundle Electron, VcXsrv or TigerVNC Viewer. The About page lists components applicable to that distribution; this document retains the full project notices.
 
+## Android APK components
+
+The Android APK embeds the same Terma backend and browser assets, plus these Android components. It does not bundle Electron, node-pty, VcXsrv or TigerVNC Viewer.
+
+- Node.js Mobile **24.22.1-0**, https://github.com/fogtape/nodejs-mobile/tree/v24.22.1-0 — MIT and the bundled dependency licenses. Used for the in-process Node runtime and `node:sqlite`. The complete upstream license and dependency notices are included in `assets/licenses/Node-LICENSE.txt`.
+- Miuix **0.5.1**, https://github.com/miuix-kotlin-multiplatform/miuix/tree/v0.5.1 — Apache-2.0. Used for the native Compose application surface and controls. This is the community Compose Multiplatform library. The full license is included in `assets/licenses/Miuix-LICENSE.txt`.
+- AndroidX Activity **1.10.1**, Compose **1.8.2**, Lifecycle **2.9.2**, and transitive AndroidX components — Apache-2.0; https://android.googlesource.com/platform/frameworks/support. Kotlin **2.2.10**, kotlinx.coroutines **1.8.1**, and kotlinx.serialization **1.7.3** — Apache-2.0; https://github.com/JetBrains/kotlin, https://github.com/Kotlin/kotlinx.coroutines and https://github.com/Kotlin/kotlinx.serialization. The full Apache-2.0 text is included in `assets/licenses/Miuix-LICENSE.txt`.
+- Android NDK **r27d** C++ shared runtime — Apache-2.0 with LLVM exceptions and applicable third-party notices; https://android.googlesource.com/platform/ndk. The toolchain notice is included in `assets/licenses/NDK-NOTICE.txt`; the NDK compiler itself is not distributed.
+- FreeRDP / WinPR **3.34.2**, https://github.com/FreeRDP/FreeRDP/tree/3.34.2 — Apache-2.0 and bundled permissive notices. Used by the isolated native RDP core; Android display/input integration is still in development. The complete license and bundled notices are included in `assets/licenses/FreeRDP-LICENSE.txt` and `assets/licenses/FreeRDP-NOTICES.txt`. Upstream Android Java wrappers are not distributed.
+- OpenSSL **4.0.1**, https://github.com/openssl/openssl/tree/openssl-4.0.1 — Apache-2.0. Statically linked into the native RDP core with hidden symbols, independently of Node's crypto runtime. The complete license is included in `assets/licenses/OpenSSL-LICENSE.txt`.
+
+- Private X11 engine based on Termux:X11 commit **1a7f6db789323674bcc80e989601d304bb490001** — GPL-3.0; https://github.com/termux/termux-x11. Includes pinned X.Org server, XKB compiler and permissive dependencies listed with exact revisions in `assets/x11-licenses/source-manifest.json`; xkeyboard-config **2.44** retains its bundled license text. No upstream Android launcher or public listener is included. Full upstream notices are in `assets/x11-licenses/`, and the complete pinned upstream source, actual build patches and Terma engine build recipe are in `assets/x11-licenses/corresponding-source.zip`. Only an explicitly owned native session may authorize SSH forwarding; packaging alone does not enable X11.
+
+The Android application settings provide an export of the complete bundled license texts and a separate export of the bundled X11 source archive.
+
 ## Vue
 
 - Project: https://github.com/vuejs/core
@@ -53,6 +68,48 @@ The original MIT license texts for Vue, i18next, Tile UI and the Kumo theme are 
 - License: MIT License
 - Use: SSH and SFTP transport
 - Copyright: Copyright Brian White. All rights reserved.
+
+## sshpk
+
+- Project: https://github.com/TritonDataCenter/node-sshpk
+- Version: 1.18.0
+- License: MIT
+- Use: Android OpenSSH private-key passphrase changes, without an external executable
+
+Copyright Joyent, Inc. All rights reserved.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to
+deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+sell copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
+FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS
+IN THE SOFTWARE.
+
+Its dependency license texts are retained in `frontend/dist/THIRD_PARTY_NOTICES.txt`
+and the distributed npm packages:
+
+| Component | Version | License |
+| --- | --- | --- |
+| assert-plus | 1.0.0 | MIT, Copyright (c) 2012 Mark Cavage |
+| dashdash | 1.14.1 | MIT, Copyright (c) 2013 Trent Mick |
+| getpass | 0.1.7 | MIT, Copyright Joyent, Inc. |
+| ecc-jsbn | 0.1.2 | MIT, Copyright (c) 2014 Jeremie Miller |
+| jsbn | 0.1.1 | BSD-style, Copyright (c) 2003–2005 Tom Wu |
+| asn1 | 0.2.6 | MIT, Copyright (c) 2011 Mark Cavage |
+| safer-buffer | 2.1.2 | MIT, Copyright (c) 2018 Nikita Skovoroda |
+| bcrypt-pbkdf | 1.0.2 | BSD-3-Clause and ISC; upstream Blowfish and bcrypt notices retained |
+| tweetnacl | 0.14.5 | Unlicense |
 
 ## basic-ftp
 
@@ -187,3 +244,12 @@ THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND 
 - Use: bundled Windows X Server runtime
 
 VcXsrv contains components under their respective open-source licenses. The linked source tag is the source used for the bundled 21.1.16.1 binary release.
+
+## usb-serial-for-android
+
+- Project: https://github.com/mik3y/usb-serial-for-android
+- Version: 3.12.0
+- License: MIT License
+- Use: Android USB serial descriptor probing and native serial adapter
+- Copyright: Copyright (c) 2011-2013 Google Inc.; Copyright (c) 2013 Mike Wakerly
+- Full license text: `android/app/src/main/assets/licenses/USB-serial-LICENSE.txt`, included in Android license export

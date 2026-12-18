@@ -82,6 +82,9 @@ function createSftpTransferScheduler(dependencies: any) {
     rejectTransferWaiters(job, error);
     releaseTransferSlot(job);
     persistJobs(true);
+    // Some download runners resolve their connection synchronously. If that
+    // throws, the job still ends here, so batch bookkeeping must see it too.
+    try { dependencies.onTransferStartFailed?.(job, error); } catch {}
   }
 
   function drainTransferQueues() {

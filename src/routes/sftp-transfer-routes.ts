@@ -27,7 +27,7 @@ interface SftpTransferRouteDependencies {
   readRemotePrincipals(connectionId: number): Promise<any>;
   listRemoteFileVersions(connectionId: number, remotePath: string, limit: number): Promise<any>;
   listRemoteRecycleItems(connectionId: number, options?: any): Promise<any>;
-  makeRemoteDir(connectionId: number, remotePath: string): Promise<any>;
+  makeRemoteDir(connectionId: number, remotePath: string, options?: {exclusive?: boolean}): Promise<any>;
   moveJob(connectionId: number, paths: string[], target: string): any;
   moveRemotePaths(connectionId: number, paths: string[], target: string): Promise<any>;
   normalizeRemotePermissionRequest(paths: any, mode: any, recursive: any, owner: any, group: any): any;
@@ -53,6 +53,8 @@ interface SftpTransferRouteDependencies {
   startArchiveDownloadJob(connectionId: number, paths: string[], options: any): any;
   startDownloadJob(connectionId: number, remotePath: string, options: any): any;
   startLocalDeliveryJob(connectionId: number, paths: string[], target: string, conflict: string, options: any): any;
+  cancelSftpJob(id: string): unknown;
+  sealDownloadNotificationBatch?(connectionId: number, id: string, expected?: number): unknown;
   startSyncJob(planId: string, selectedIndexes: number[], overrides: any): any;
   startSyncPlanningJob(connectionId: number, data: any): any;
   startUploadReceiveJob(connectionId: number, remotePath: string, filename: string, size: number, options: any): any;
@@ -64,6 +66,13 @@ interface SftpTransferRouteDependencies {
 
 function hasErrorCode(error: unknown, code: string): boolean {
   return Boolean(error && typeof error === "object" && "code" in error && error.code === code);
+}
+
+function downloadBatch(id: unknown, total: unknown, allowEmpty = false) {
+  if (id === undefined && total === undefined) return null;
+  if (typeof id !== "string" || !/^[A-Za-z0-9_-]{16,128}$/.test(id)) return false;
+  if (!Number.isSafeInteger(total) || Number(total) < (allowEmpty ? 0 : 1) || Number(total) > 10000) return false;
+  return { id, total:Number(total) };
 }
 
 export async function handleSftpTransferRoutes(
@@ -165,18 +174,29 @@ export async function handleSftpTransferRoutes(
   }
   if (method === "POST" && parts[4] === "download") {
     const data = await dependencies.readJson(request);
+    const batch = downloadBatch(data.notification_batch, data.notification_total);
+    if (batch === false) {
+      dependencies.sendJson(response, publicErrorBody("SFTP_DOWNLOAD_BATCH_INVALID", "批量下载信息无效"), 400);
+      return true;
+    }
     const saved = dependencies.readRuntimeSettings(dependencies.runtimeSettingsFile);
     const desktop = Boolean(dependencies.isDesktopRequest(request) && desktopIntegration?.getDownloadDirectory);
     const defaultDirectory = desktop ? await Promise.resolve(desktopIntegration.getDownloadDirectory()) : "";
     dependencies.sendJson(response, dependencies.startDownloadJob(connectionId, data.path || "", {
       deliveryMode:desktop ? "desktop" : "browser",
-      autoSaveDirectory:desktop ? (saved.sftp_download_directory || defaultDirectory) : ""
+      autoSaveDirectory:desktop ? (saved.sftp_download_directory || defaultDirectory) : "",
+      ...(batch ? { notificationBatch:batch } : {})
     }), 202);
     return true;
   }
-  if (method === "POST" && parts[4] === "download-batch") {
+  if (method === "POST" && parts.length === 5 && parts[4] === "download-batch") {
     const data = await dependencies.readJson(request);
     const paths = Array.isArray(data.paths) ? data.paths : [];
+    const batch = downloadBatch(data.notification_batch, data.notification_total);
+    if (batch === false) {
+      dependencies.sendJson(response, publicErrorBody("SFTP_DOWNLOAD_BATCH_INVALID", "批量下载信息无效"), 400);
+      return true;
+    }
     if (data.mode === "separate" && paths.length > SFTP_SEPARATE_DOWNLOAD_LIMIT) {
       dependencies.sendJson(response, publicErrorBody(
         "SFTP_SEPARATE_DOWNLOAD_TOO_MANY",
@@ -194,18 +214,43 @@ export async function handleSftpTransferRoutes(
         dependencies.sendJson(response, publicErrorBody("SFTP_SEPARATE_DOWNLOAD_DESKTOP_ONLY", "分别下载文件和目录仅支持本机桌面版；当前设备请使用打包下载"), 400);
         return true;
       }
-      const jobs = paths.map((remotePath: string) => dependencies.startLocalDeliveryJob(connectionId, [remotePath], targetDirectory, "rename", {
-        deliveryMode:"download-directory"
-      }));
+      const jobs: any[] = [];
+      try {
+        for (const remotePath of paths) jobs.push(dependencies.startLocalDeliveryJob(connectionId, [remotePath], targetDirectory, "rename", {
+          deliveryMode:"download-directory", ...(batch ? { notificationBatch:{ ...batch, total:paths.length } } : {})
+        }));
+      } catch (error) {
+        for (const job of jobs) dependencies.cancelSftpJob(job.id);
+        if (batch) dependencies.sealDownloadNotificationBatch?.(connectionId, batch.id, paths.length);
+        throw error;
+      }
+      if (batch) dependencies.sealDownloadNotificationBatch?.(connectionId, batch.id, paths.length);
       dependencies.sendJson(response, {jobs, count:jobs.length, status:"pending"}, 202);
       return true;
     }
-    dependencies.sendJson(response, dependencies.startArchiveDownloadJob(connectionId, paths, {
+    const job = dependencies.startArchiveDownloadJob(connectionId, paths, {
       deliveryMode:desktop ? "desktop" : "browser",
       autoSaveDirectory:targetDirectory,
       filename:data.filename || "",
-      encoding:data.encoding || "default"
-    }), 202);
+      encoding:data.encoding || "default",
+      ...(batch ? { notificationBatch:batch } : {})
+    });
+    // An archive can be one member of a browser "download separately" group:
+    // that flow submits each directory through this same endpoint with the
+    // group's original total and seals after the loop. Do not close the group
+    // after its first directory. A one-member group still seals itself.
+    if (batch && batch.total === 1) dependencies.sealDownloadNotificationBatch?.(connectionId, batch.id, 1);
+    dependencies.sendJson(response, job, 202);
+    return true;
+  }
+  if (method === "POST" && parts.length === 6 && parts[4] === "download-batch" && parts[5] === "seal") {
+    const data = await dependencies.readJson(request);
+    const batch = downloadBatch(data.notification_batch, data.notification_total, true);
+    if (!batch) {
+      dependencies.sendJson(response, publicErrorBody("SFTP_DOWNLOAD_BATCH_INVALID", "批量下载信息无效"), 400);
+      return true;
+    }
+    dependencies.sendJson(response, dependencies.sealDownloadNotificationBatch?.(connectionId, batch.id, data.notification_total) || { ok:false });
     return true;
   }
   if (method === "GET" && parts[4] === "download") {
@@ -290,6 +335,7 @@ export async function handleSftpTransferRoutes(
     }
     const result = dependencies.startUploadReceiveJob(connectionId, target.path, filename, Math.max(0, Number(data.size || 0)), {
       conflict,
+      exclusiveCreate:data.exclusive === true,
       sizeKnown:Object.prototype.hasOwnProperty.call(data, "size"),
       privateMode:data.private === true
     });
@@ -343,7 +389,7 @@ export async function handleSftpTransferRoutes(
     return true;
   }
   if (method === "POST" && parts[4] === "mkdir") {
-    const result = await dependencies.makeRemoteDir(connectionId, data.path);
+    const result = await dependencies.makeRemoteDir(connectionId, data.path, {exclusive:data.exclusive === true});
     dependencies.invalidateRemoteDirectoryCache(connectionId);
     dependencies.sendJson(response, result);
     return true;

@@ -7,7 +7,7 @@ import {forwardsServices} from '@/features/forwards/installed-services';
 import {logsServices} from '@/features/logs/installed-services';
 import {connectionsServices} from '@/features/connections/installed-services';
 import {tr} from '@/shared/i18n/workspace-bootstrap';
-import {isMobileLayout} from '@/shared/browser-ui';
+import {isAndroidWorkspace,isMobileLayout,otherConnectionsEnabled} from '@/shared/browser-ui';
 import {notify} from '@/features/efficiency/notification-actions';
 import {applicationState} from '@/shared/application-state';
 import {syncTerminalResponsiveFontSizes,syncTerminalToolbarPlacement} from '@/features/terminal/terminal-page';
@@ -112,6 +112,10 @@ function setHeading(value: string) {
 }
 
 export function installWorkspaceShell() {
+  if (isAndroidWorkspace()) {
+    const header = document.querySelector<HTMLElement>('.topbar');
+    if (header) document.querySelector('.app')?.prepend(header);
+  }
   collapsed = readPreference(collapsedKey) === '1';
   pinnedViews = readPinnedViews();
   guideSeen = readPreference(guideKey) === '1';
@@ -192,8 +196,9 @@ function renderPrimary(view: Primary, mobile: boolean) {
   }
 }
 
-function showPrimary(view: string, togglePane = false) {
-  if (!isPrimary(view)) return;
+function showPrimary(requestedView: string, togglePane = false) {
+  if (!isPrimary(requestedView)) return;
+  const view = requestedView === 'remote' && !otherConnectionsEnabled() ? 'connections' : requestedView;
   activitySequence += 1;
   const mobile = isMobileLayout();
   const previous = applicationState.primaryView;

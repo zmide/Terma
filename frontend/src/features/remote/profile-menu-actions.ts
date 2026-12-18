@@ -1,4 +1,5 @@
 import type { TerminalDisplayMenuAction } from '../terminal/TerminalDisplayMenuView';
+import {otherConnectionsEnabled} from '@/shared/browser-ui';
 import { createRemoteProfilePresentation, remoteProtocols, type RemoteProtocol } from './profile-model';
 import type { ListProfile, RemoteListPort, createRemoteListService } from './profile-list-service';
 
@@ -15,11 +16,12 @@ export function createRemoteProfileMenus(port: RemoteListPort & RemoteProfileMen
   const t = (key: string) => port.tr(`remote:actions.${key}`);
   const presentation = createRemoteProfilePresentation(port.tr);
   function add(event: MouseEvent) {
+    if (!otherConnectionsEnabled()) return;
     port.menu(event, remoteProtocols.map(protocol => ({label:presentation.label(protocol),
       icon:presentation.icon(protocol),run:() => port.create(protocol)})));
   }
   function fromSsh(id: number): TerminalDisplayMenuAction[] {
-    if (!port.connection(id)) return [];
+    if (!otherConnectionsEnabled() || !port.connection(id)) return [];
     return [
       {label: t('generate_all'), icon: 'layers-3', run: () => service.generate(id, 'all')},
       separator,
@@ -38,6 +40,7 @@ export function createRemoteProfileMenus(port: RemoteListPort & RemoteProfileMen
   }
 
   function show(event: MouseEvent, id: number) {
+    if (!otherConnectionsEnabled()) return;
     const profile = port.profile(id);
     if (!profile) return;
     port.menu(event, [

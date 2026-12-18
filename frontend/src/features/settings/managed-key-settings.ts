@@ -74,7 +74,7 @@ export async function setManageUserKeys(event: Event, root: HTMLElement | null) 
   } catch (error) { report(error); }
   finally {
     if (input.isConnected) {
-      input.disabled = runtimePreferences.snapshot?.distribution === 'fnos';
+      input.disabled = ['fnos', 'android'].includes(runtimePreferences.snapshot?.distribution || '');
       input.checked = !input.disabled && applicationState.securitySettings?.manage_user_ssh_keys_enabled === true;
     }
     sharedServices.termaUiActions.end(key);

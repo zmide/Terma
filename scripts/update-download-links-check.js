@@ -82,7 +82,7 @@ async function checkDownloadAndOpen() {
   }
   const installed = {state:'downloaded', version:'1.7.6', package_type:'installer', asset_name:asset.name,
     selected_asset_name:asset.name, digest:'sha256:fixture', can_open:true, can_open_directory:true};
-  const release = {...update, latest_version:'1.7.6', republished_available:true, release_revision:2};
+  const release = {...update, download_status:{...update.download_status,selected_asset_name:asset.name}, latest_version:'1.7.6', republished_available:true, release_revision:2};
   let status = {...release};
   let fnos = false;
   const confirms = [];

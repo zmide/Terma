@@ -1,4 +1,5 @@
 import type { NotificationState } from './notification-state-service';
+import type { NotificationId } from '../../../../src/shared/notification-id';
 
 export interface NotificationEvent {
   id?: number | string;
@@ -11,7 +12,7 @@ export interface NotificationEvent {
 }
 
 export interface NotificationEventState {
-  lastId?: number;
+  lastId?: NotificationId;
   state?: Pick<NotificationState, 'lastId'>;
   accept(event: NotificationEvent): boolean;
 }
@@ -23,7 +24,7 @@ export interface NotificationEventHooks {
   refreshUpdateStatus(): void | Promise<void>;
   notify(text: string, level: 'info' | 'success' | 'error', options: { action?: Record<string, unknown> }): void;
   showDesktopNotification(event: NotificationEvent): void;
-  persist(id: number): void;
+  persist(id: NotificationId): void;
 }
 
 export function createNotificationEventService(state: NotificationEventState, hooks: NotificationEventHooks) {
@@ -41,7 +42,7 @@ export function createNotificationEventService(state: NotificationEventState, ho
       hooks.notify(`${event.title || ''}${event.message ? `\n${event.message}` : ''}`, level, {action: event.action});
       if (!options.fromDesktop) hooks.showDesktopNotification(event);
     }
-    hooks.persist(Number(state.state?.lastId ?? state.lastId ?? 0));
+    hooks.persist(state.state?.lastId ?? state.lastId ?? 0);
     return true;
   }
   return {handle};

@@ -171,7 +171,7 @@ async function runTerminalPanelUiScenario(browser) {
           await delay(80);
           await check(prefix+" keyboard resizes split", `window.termaEfficiency.panel.model.current().layout.ratio>${keyboardRatio}`);
         } else {
-          await check(prefix + " narrow keeps one visible pane", "[...document.querySelectorAll('[data-panel-pane]')].filter(n=>n.checkVisibility()).length===1");
+          await check(prefix + " narrow keeps both split panes visible", "[...document.querySelectorAll('[data-panel-pane]')].filter(n=>n.checkVisibility()).length===2");
           await execute(`const m=window.termaEfficiency.panel.model,n=m.current().layout.first;m.activate(n.id,n.activeTabKey)`);
           await wait("document.querySelector('.terminal-panel-pane.focused').dataset.panelPane===window.termaEfficiency.panel.model.current().layout.first.id");
           await check(prefix + " narrow can switch retained panes", "document.querySelector('.terminal-panel-pane.focused').dataset.panelPane===window.termaEfficiency.panel.model.current().layout.first.id");
@@ -229,7 +229,7 @@ async function runTerminalPanelUiScenario(browser) {
         if (Number(process.env.TERMA_PANEL_BATCH || 3) >= 2)
           await runPanelContentMatrix({execute,wait,check,click,shot,prefix,delay,browser,point});
         if (Number(process.env.TERMA_PANEL_BATCH || 3) >= 3)
-          await runPanelPerformanceMatrix({execute,wait,check,click,shot,prefix,delay});
+          await runPanelPerformanceMatrix({execute,wait,check,click,shot,prefix,delay,browser});
         await runLocalFileWindowMatrix({execute,wait,check,shot,prefix});
       }
     }
