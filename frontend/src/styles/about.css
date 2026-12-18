@@ -37,6 +37,10 @@
 .terma-about-embedded .update-card-head > * { min-width: 0; overflow-wrap: anywhere; }
 .terma-about-embedded .update-details > div { min-width: 0; }
 .terma-about-embedded .update-details dd > strong, .terma-about-embedded .update-details dd > small { overflow-wrap: anywhere; }
+.terma-about-embedded .update-details .status-pill { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+@media (max-width: 760px), (hover: none) and (pointer: coarse) {
+  .terma-about-embedded .about-actions { flex-wrap: wrap; overflow-x: visible; padding-bottom: 0; }
+}
 .terma-about-shell { width: min(960px, 100%); margin: 0 auto; padding: 52px 24px 64px; }
 .terma-about-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; margin-bottom: 24px; }
 .terma-about-eyebrow { color: var(--tile-text-subtle); font-size: 13px; }

@@ -149,7 +149,21 @@ async function runFnosUpdatesUiScenario(window) {
     await page.webContents.executeJavaScript(`window.dispatchEvent(new CustomEvent('terma:update-status-changed',{detail:${JSON.stringify(snapshot)}}))`);
     await waitForRender(page);
   };
-  const loadState=(page,update)=>page.webContents.executeJavaScript(`(${loadUpdateFixture.toString()})(${JSON.stringify(update)})`);
+  const dismissUpdatePrompt=async(page,attempts=20)=>{
+    const dismissed=await page.webContents.executeJavaScript(`(async()=>{
+      for(let attempt=0;attempt<${attempts}&&!document.querySelector('.settings-choice-modal');attempt++)await new Promise(resolve=>setTimeout(resolve,25));
+      const later=document.querySelector('.settings-choice-modal [data-choice="1"]');
+      if(!later)return false;
+      later.click();
+      for(let attempt=0;attempt<80&&document.querySelector('#modal:not([hidden])');attempt++)await new Promise(resolve=>setTimeout(resolve,25));
+      return !document.querySelector('#modal:not([hidden])');
+    })()`);
+    return dismissed;
+  };
+  const loadState=async(page,update)=>{
+    await page.webContents.executeJavaScript(`(${loadUpdateFixture.toString()})(${JSON.stringify(update)})`);
+    await dismissUpdatePrompt(page);
+  };
   const capture=async(page,name)=>{
     if(!proofDirectory)return;
     fs.mkdirSync(proofDirectory,{recursive:true});
@@ -177,6 +191,7 @@ async function runFnosUpdatesUiScenario(window) {
       const options={width,language,theme,arch:theme==='light'?'x64':'arm64',routes:UPDATE_DOWNLOAD_ROUTES};
       const metrics=await page.webContents.executeJavaScript(`(${fnosUpdatePageScenario.toString()})(${JSON.stringify(options)})`);
       for (const [name,value] of Object.entries(metrics)) assert.equal(value,true,`${JSON.stringify(options)} ${name}: ${JSON.stringify(metrics)}`);
+      await dismissUpdatePrompt(page);
       const stem=`about-${width}-${language}-${theme}`;
       await page.webContents.executeJavaScript(`dismissToast()`);
       await new Promise(resolve=>setTimeout(resolve,260));
@@ -374,6 +389,10 @@ async function runFnosUpdatesUiScenario(window) {
           await waitForRender(page);
           const calls=await page.webContents.executeJavaScript(`window.__aboutAuditUpdateCalls`);
           assert.deepEqual(calls,[{url,method:'POST'}],`${name} confirmation did not dispatch exactly one expected API action`);
+          if(name==='download'||name==='redownload'){
+            await dismissUpdatePrompt(page,80);
+            await waitForRender(page);
+          }
         }
         for(const enabled of [true,false]){
           await loadState(page,{...standard.update,update_ignored:!enabled});
