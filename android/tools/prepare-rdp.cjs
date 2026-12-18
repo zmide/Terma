@@ -14,6 +14,8 @@ const build = path.resolve(process.env.TERMA_RDP_BUILD || "F:/tmp/build/terma-rd
 const tools = path.resolve(process.env.TERMA_ANDROID_TOOLS_DIR || "F:/TermaAndroid");
 const ndk = path.join(tools, "toolchains/android-ndk-r27d");
 const bash = process.env.TERMA_GIT_BASH || "C:/Program Files/Git/bin/bash.exe";
+const archiveTar = path.join(process.env.SystemRoot || "C:/Windows", "System32/tar.exe");
+const tar = fs.existsSync(archiveTar) ? archiveTar : "tar";
 
 function quote(value) { return "'" + value.replaceAll("'", "'\\''") + "'"; }
 function posix(value) {
@@ -34,13 +36,13 @@ async function source(item) {
   if (hash(archive) !== item.sha256) throw Error("Cached source digest mismatch: " + item.archive);
   const directory = path.join(cache, item.directory);
   if (!fs.existsSync(directory)) {
-    const list = spawnSync("tar", ["-tf", archive], {encoding:"utf8", maxBuffer:8 * 1024 * 1024});
+    const list = spawnSync(tar, ["-tf", archive], {encoding:"utf8", maxBuffer:8 * 1024 * 1024});
     if (list.status !== 0) throw Error("Cannot inspect source archive");
     for (const name of list.stdout.trim().split(/\r?\n/)) {
       if (!name.startsWith(item.directory + "/") || name.includes("\\") || name.split("/").includes(".."))
         throw Error("Source archive escapes its pinned directory");
     }
-    run("tar", ["-xf", archive, "-C", cache]);
+    run(tar, ["-xf", archive, "-C", cache]);
   }
   if (!fs.statSync(directory).isDirectory() || fs.lstatSync(directory).isSymbolicLink())
     throw Error("Invalid source directory");
