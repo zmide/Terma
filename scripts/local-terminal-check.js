@@ -6,7 +6,7 @@ const net = require("node:net");
 const {createLocalTerminals,size} = require("../desktop/local-terminal");
 const {shellProfile,startLocalProcess,detectedShellProfiles} = require("../desktop/local-terminal-process");
 const {loadFrontendService} = require("./frontend-service-test-helper");
-const {terminalDirectoryFromPrompt,createTerminalDirectoryService} =
+const {terminalDirectoryFromPrompt,terminalDirectoryPrompt,createTerminalDirectoryService} =
   loadFrontendService("frontend/src/features/terminal/terminal-directory-service.ts");
 
 async function main() {
@@ -118,8 +118,20 @@ async function main() {
 
   assert.equal(terminalDirectoryFromPrompt("root@AstrBot:~/Napcat# "),"~/Napcat");
   assert.equal(terminalDirectoryFromPrompt("root@host:/tmp/my folder# "),"/tmp/my folder");
-  for(const line of ["root@host:~# cd /tmp","random output /tmp","root@host:…/hidden#","root@host:~# cat file"])
-    assert.equal(terminalDirectoryFromPrompt(line),"");
+  assert.equal(terminalDirectoryFromPrompt("hxl-cr33:~/DasWebClient%"),"~/DasWebClient");
+  assert.equal(terminalDirectoryFromPrompt("hxl-cr33:/var/log#"),"/var/log");
+  assert.equal(terminalDirectoryFromPrompt("hxl-cr33:/tmp/100%"),"/tmp/100");
+  assert.equal(terminalDirectoryFromPrompt("user@host:/srv/app>"),"/srv/app");
+  assert.equal(terminalDirectoryFromPrompt("C:\\Users\\tester>"),"C:\\Users\\tester");
+  assert.equal(terminalDirectoryFromPrompt("PS C:\\Users\\tester>"),"C:\\Users\\tester");
+  for(const line of ["sh-4.1$ ","bash-5.2#","zsh%","(venv) sh-4.1$ ","[root@localhost dmbak]#","root@host:app$","PS>"])
+    assert.equal(terminalDirectoryFromPrompt(line),"",`${line} carries no explicit path`);
+  for(const line of ["sh-4.1$ ","bash-5.2#","zsh%","(venv) sh-4.1$ ","[root@localhost dmbak]#","root@host:app$","PS>","user@host>"])
+    assert.equal(terminalDirectoryPrompt(line).promptOnly,true,`${line} is recognized as a shell prompt`);
+  for(const line of ["root@host:~# cd /tmp","random output /tmp","root@host:…/hidden#","root@host:~# cat file",
+    "hxl-cr33:~/DasWebClient% cd /tmp","hxl-cr33:~/DasWebClient% echo 100%","http://example.com/foo%",
+    "sh-4.1$ cd dmbak/","sh-4.1$ echo 100%","rm -rf /tmp/sh-4.1$","(venv) sh-4.1$ make test"])
+    assert.equal(terminalDirectoryPrompt(line).promptOnly,false,`${line} is not an empty prompt`);
   let parsed,line="root@host:~# ", resolveHome;
   const session={id:1,key:"test",connected:true,socket:{},connectionAttempt:1,
     term:{onWriteParsed:callback=>(parsed=callback,{dispose(){}}),buffer:{active:{type:"normal",baseY:0,cursorY:0,getLine:()=>({translateToString:()=>line})}}}};
@@ -132,12 +144,50 @@ async function main() {
   assert.equal(directory.confirmed(session),"/tmp","slow home resolution cannot restore an older prompt");
   session.homeDirectory="/root";line="root@host:~/Napcat# ";parsed();await new Promise(resolve=>setImmediate(resolve));
   assert.equal(directory.confirmed(session),"/root/Napcat");
+  line="hxl-cr33:~/DasWebClient%";parsed();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(directory.confirmed(session),"/root/DasWebClient","host:path prompt confirms the directory");
+  line="root@host:~/Napcat# ";parsed();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(directory.confirmed(session),"/root/Napcat");
   line="root@host:~/Napcat# cd /missing";parsed();await new Promise(resolve=>setImmediate(resolve));
   assert.equal(directory.confirmed(session),"/root/Napcat","typing cannot advance SFTP");
   line="root@host:~/Napcat# ";parsed();await new Promise(resolve=>setImmediate(resolve));
   assert.equal(directory.confirmed(session),"/root/Napcat","failed cd keeps current prompt");
   session.term.buffer.active.type="alternate";line="root@host:/etc# ";parsed();await new Promise(resolve=>setImmediate(resolve));
   assert.equal(directory.confirmed(session),"/root/Napcat","editor content is not shell evidence");
+  session.term.buffer.active.type="normal";
+  line="root@host:~/Napcat# cd /missing";parsed();await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(directory.confirmed(session),"/root/Napcat","failed cd keeps the last shell prompt");
+  let shellPrompt;
+  const resolvedPaths=[];
+  const shellSession2={id:4,key:"shell",connected:true,socket:{},connectionAttempt:1,homeDirectory:"/home/dmdba",currentDirectory:"/home/dmdba",
+    term:{onWriteParsed:callback=>(shellPrompt=callback,{dispose(){}}),buffer:{active:{type:"normal",baseY:0,cursorY:0,getLine:()=>({translateToString:()=>line})}}}};
+  const shellDirectory=createTerminalDirectoryService({current:()=>true,resolve:async(_id,path)=>{
+    resolvedPaths.push(path);if(path.includes("missing"))throw new Error("missing");return {path};},
+    remember(){},startup:()=>({}),clean:text=>text,text:key=>key});
+  shellDirectory.register(shellSession2);
+  line="sh-4.1$ cd dmbak/";shellPrompt();
+  await shellDirectory.track(shellSession2,{id:4},"shell","cd dmbak/");
+  assert.equal(shellDirectory.confirmed(shellSession2),"","the command line is not a prompt");
+  assert.equal(shellSession2.currentDirectory,"/home/dmdba/dmbak","typed cd still updates the current directory");
+  line="sh-4.1$ ";shellPrompt();
+  assert.equal(shellDirectory.confirmed(shellSession2),"/home/dmdba/dmbak","an empty sh prompt confirms the tracked cd target");
+  assert.equal(shellSession2.currentDirectorySource,"prompt");
+  shellPrompt();
+  assert.equal(resolvedPaths.filter(path=>path==="/home/dmdba/dmbak").length,1,"an unchanged prompt does not repeat requests");
+  line="sh-4.1$ cd missing";shellPrompt();
+  await shellDirectory.track(shellSession2,{id:4},"shell","cd missing");
+  line="sh-4.1$ ";shellPrompt();
+  assert.equal(shellDirectory.confirmed(shellSession2),"/home/dmdba/dmbak","a refused cd keeps the last confirmed prompt directory");
+  shellDirectory.set(shellSession2,"/srv/osc","osc7");line="sh-4.1$ cd elsewhere";shellPrompt();
+  await shellDirectory.track(shellSession2,{id:4},"shell","cd elsewhere");line="sh-4.1$ ";shellPrompt();
+  assert.equal(shellDirectory.confirmed(shellSession2),"/srv/osc","OSC 7 stays authoritative");
+  shellSession2.connectionAttempt=2;line="sh-4.1$ ";shellPrompt();
+  assert.equal(shellDirectory.confirmed(shellSession2),"","a new attempt invalidates confirmations");
+  shellSession2.socket={};line="sh-4.1$ ";shellPrompt();
+  assert.equal(shellDirectory.confirmed(shellSession2),"","a new transport invalidates confirmations");
+  shellDirectory.set(shellSession2,"/srv/osc","osc7");line="sh-4.1$ cd /var";shellPrompt();
+  await shellDirectory.track(shellSession2,{id:4},"shell","cd /var");line="sh-4.1$ ";shellPrompt();
+  assert.equal(shellDirectory.confirmed(shellSession2),"/srv/osc","a reconnected OSC 7 shell stays authoritative");
   let startupProbes=0;
   const delayedDirectory=createTerminalDirectoryService({current:()=>true,resolve:async()=>{startupProbes++;return {path:"/old-startup"};},
     remember(){},startup:()=>({terminal_working_directory:"/old-startup"}),clean:text=>text,text:key=>key});

@@ -20,6 +20,12 @@ export interface TerminalDirectorySession {
   directoryInitializationPending?: Promise<string> | null;
   directoryOscDisposable?: {dispose(): void} | null;
   directoryPromptDisposable?: {dispose(): void} | null;
+  directoryLastPrompt?: string;
+  directoryPromptSerial?: number;
+  directoryCdSerial?: number;
+  directoryCdCandidate?: {path: string; socket: unknown; attempt: number | undefined; serial: number} | null;
+  directoryOscSocket?: unknown;
+  directoryOscAttempt?: number | undefined;
 }
 
 export interface TerminalDirectoryConnection {id?: number}
@@ -70,14 +76,38 @@ export function terminalDirectoryFromOsc7(value: string) {
   return text ? normalizeTerminalDirectoryPath(text) : '';
 }
 
-/** Only an actual, empty shell prompt is evidence; typed cd text is never accepted. */
-export function terminalDirectoryFromPrompt(value: string) {
-  const text = value.replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '').trimEnd();
-  const path = text.match(/^[\w.+-]+@[\w.-]+:(~(?:\/[^#\r\n]*)?|\/[^#\r\n]*)[#$%]$/)?.[1]
+export interface TerminalDirectoryPrompt {
+  path: string;
+  promptOnly: boolean;
+}
+
+/** Only an actual, empty shell prompt is evidence; typed command text is never accepted. */
+export function terminalDirectoryPrompt(value: string): TerminalDirectoryPrompt {
+  const raw = String(value || '').replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, '').trimEnd();
+  const text = raw.replace(/^(?:\([^()\r\n]{1,40}\)\s+)+/, '');
+  const hidden = /[\x00-\x1f\x7f…]/.test(text);
+  const path = hidden ? '' : text.match(/^[\w.+-]+@[\w.-]+:(~(?:\/[^#\r\n]*)?|\/[^#\r\n]*)[#$%]$/)?.[1]
     || text.match(/^[\w.+-]+@[\w.-]+\s+(~(?:\/[^\r\n]*)?|\/[^\r\n]*)\s[#$%]$/)?.[1]
     || text.match(/^\[[\w.+-]+@[\w.-]+\s+(~(?:\/[^#\r\n]*)?|\/[^#\r\n]*)\][#$%]$/)?.[1]
-    || text.match(/^PS\s+([A-Za-z]:\\[^>\r\n]*)>$/i)?.[1];
-  return path && !/[\x00-\x1f\x7f…]/.test(path) ? path : '';
+    || text.match(/^[\w.+-]+:(~(?:\/[^#$%\r\n]*)?|\/(?!\/)[^#$%\r\n]*)[#$%]$/)?.[1]
+    || text.match(/^[\w.+-]+@[\w.-]+:(~(?:\/[^#>\r\n]*)?|\/[^#>\r\n]*)>$/)?.[1]
+    || text.match(/^PS\s+([A-Za-z]:\\[^>\r\n]*)>$/i)?.[1]
+    || text.match(/^([A-Za-z]:\\[^>\r\n]*)>$/)?.[1];
+  if (path) return {path, promptOnly: false};
+  const promptOnly = !hidden && (
+    /^(?:sh|bash|zsh|dash|ash|ksh|mksh|fish|csh|tcsh)(?:-[\d.]+)?[#$%]$/i.test(text)
+    || /^(?:[\w.+-]+@[\w.-]+|(?=[\w.-]*[A-Za-z])[\w.-]+)(?::[^#$%\r\n/\\]*)?[#$%]$/.test(text)
+    || /^[\w.+-]+@[\w.-]+(?::[^#$%>\r\n]*)?>$/.test(text)
+    || /^\[[^\]\r\n]+\][#$%]$/.test(text)
+    || /^[#$%]$/.test(text)
+    || /^PS>$/.test(text)
+    || /^PS\s+[^>\r\n]*>$/i.test(text)
+    || /^[A-Za-z]:\\[^>\r\n]*>$/.test(text));
+  return {path: '', promptOnly};
+}
+
+export function terminalDirectoryFromPrompt(value: string) {
+  return terminalDirectoryPrompt(value).path;
 }
 
 export function createTerminalDirectoryService(port: TerminalDirectoryPort) {
@@ -105,7 +135,14 @@ export function createTerminalDirectoryService(port: TerminalDirectoryPort) {
     session.currentDirectory = normalized;
     session.currentDirectoryKnown = true;
     session.currentDirectorySource = source;
-    if (source === 'osc7' || source === 'prompt') confirmedPaths.set(session, {path: normalized, socket: session.socket, attempt: session.connectionAttempt});
+    if (source === 'osc7' || source === 'prompt') {
+      confirmedPaths.set(session, {path: normalized, socket: session.socket, attempt: session.connectionAttempt});
+      session.directoryCdCandidate = null;
+      if (source === 'osc7') {
+        session.directoryOscSocket = session.socket;
+        session.directoryOscAttempt = session.connectionAttempt;
+      }
+    }
     port.remember(session, normalized);
     refreshOverlay(session);
     listeners.forEach(listener => listener());
@@ -190,7 +227,29 @@ export function createTerminalDirectoryService(port: TerminalDirectoryPort) {
       : value === '~' || value.startsWith('~/')
         ? joinTerminalDirectoryPath(session.homeDirectory || '.', value === '~' ? '.' : value.slice(2))
         : joinTerminalDirectoryPath(base, value);
-    await probe(session, connection, target, 'cd');
+    const serial = Number(session.directoryCdSerial || 0) + 1;
+    session.directoryCdSerial = serial;
+    session.directoryCdCandidate = null;
+    const resolved = await probe(session, connection, target, 'cd');
+    if (!resolved || session.directoryCdSerial !== serial || !port.current(session)) return;
+    session.directoryCdCandidate = {path: resolved, socket: session.socket, attempt: session.connectionAttempt, serial};
+    confirmPromptCandidate(session);
+  }
+
+  function confirmPromptCandidate(session: TerminalDirectorySession, currentLine?: string) {
+    const oscActive = session.directoryOscSocket === session.socket && session.directoryOscAttempt === session.connectionAttempt;
+    if (!session.connected || !session.id || !port.current(session) || oscActive) return;
+    const candidate = session.directoryCdCandidate;
+    if (!candidate || candidate.socket !== session.socket || candidate.attempt !== session.connectionAttempt) return;
+    const buffer = session.term?.buffer?.active;
+    if (!buffer || buffer.type === 'alternate') return;
+    const line = currentLine ?? (buffer.getLine(buffer.baseY + buffer.cursorY)?.translateToString(true) || '');
+    if (!terminalDirectoryPrompt(line).promptOnly) return;
+    const stamp = `${session.connectionAttempt}:${line}`;
+    if (session.directoryLastPrompt === stamp) return;
+    session.directoryLastPrompt = stamp;
+    session.directoryPromptSerial = Number(session.directoryPromptSerial || 0) + 1;
+    set(session, candidate.path, 'prompt');
   }
 
   function register(session: TerminalDirectorySession) {
@@ -198,26 +257,43 @@ export function createTerminalDirectoryService(port: TerminalDirectoryPort) {
     session.directoryPromptDisposable?.dispose();
     session.directoryOscDisposable = null;
     session.directoryPromptDisposable = null;
-    let lastPrompt = '', promptSerial = 0;
+    session.directoryOscSocket = undefined;
+    session.directoryOscAttempt = undefined;
+    session.directoryLastPrompt = '';
+    let lastPrompt = '';
+    session.directoryPromptSerial = 0;
     session.directoryPromptDisposable = session.term?.onWriteParsed?.(() => {
       if (!session.connected || !session.id || !port.current(session)) return;
       const buffer = session.term?.buffer?.active;
       if (!buffer || buffer.type === 'alternate') return;
-      const value = terminalDirectoryFromPrompt(buffer.getLine(buffer.baseY + buffer.cursorY)?.translateToString(true) || '');
-      if (!value) {lastPrompt = ''; promptSerial++; return;}
+      const line = buffer.getLine(buffer.baseY + buffer.cursorY)?.translateToString(true) || '';
+      const parsed = terminalDirectoryPrompt(line);
+      if (!parsed.path && !parsed.promptOnly) {
+        lastPrompt = '';
+        session.directoryLastPrompt = '';
+        session.directoryPromptSerial = Number(session.directoryPromptSerial || 0) + 1;
+        return;
+      }
       cancel(session);
+      if (!parsed.path) {
+        confirmPromptCandidate(session, line);
+        return;
+      }
+      const value = parsed.path;
       const stamp = `${session.connectionAttempt}:${value}`;
       if (lastPrompt === stamp || confirmed(session) && session.currentDirectorySource === 'osc7') return;
       lastPrompt = stamp;
-      const serial = ++promptSerial;
+      session.directoryLastPrompt = `${session.connectionAttempt}:${line}`;
+      const serial = Number(session.directoryPromptSerial || 0) + 1;
+      session.directoryPromptSerial = serial;
       const socket = session.socket, attempt = session.connectionAttempt;
       void (async () => {
         if ((value === '~' || value.startsWith('~/')) && !session.homeDirectory) {
           const home = await probe(session, {id: session.id}, '.', 'home', {preserveCurrent: true});
-          if (serial !== promptSerial) return;
+          if (serial !== session.directoryPromptSerial) return;
           if (home) session.homeDirectory = home;
         }
-        if (serial !== promptSerial || socket !== session.socket || attempt !== session.connectionAttempt || !port.current(session)) return;
+        if (serial !== session.directoryPromptSerial || socket !== session.socket || attempt !== session.connectionAttempt || !port.current(session)) return;
         const path = value === '~' || value.startsWith('~/')
           ? session.homeDirectory && joinTerminalDirectoryPath(session.homeDirectory, value.slice(2) || '.')
           : value;
@@ -227,7 +303,11 @@ export function createTerminalDirectoryService(port: TerminalDirectoryPort) {
     try {
       session.directoryOscDisposable = session.term?.parser?.registerOscHandler(7, value => {
         const directory = terminalDirectoryFromOsc7(value);
-        if (directory) set(session, directory, 'osc7');
+        if (directory) {
+          session.directoryOscSocket = session.socket;
+          session.directoryOscAttempt = session.connectionAttempt;
+          set(session, directory, 'osc7');
+        }
         return true;
       }) || null;
     } catch { session.directoryOscDisposable = null; } // Terminals without OSC parsing retain command/probe tracking.
