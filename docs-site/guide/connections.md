@@ -18,6 +18,6 @@
 
 ## 其他协议
 
-RDP、VNC、XDMCP、FTP/FTPS、Telnet 和串口使用独立活动入口，可以单独分组、搜索和新增。新增 SSH 时还可以按同一主机生成相关协议配置。
+RDP、VNC、XDMCP、FTP/FTPS、Telnet 和串口使用独立活动入口，可以单独分组、搜索和新增。桌面端和 Web 模式的连接创建界面支持在 SSH、RDP、VNC、XDMCP、FTP/FTPS、Telnet 与串口之间直接切换类型，原位替换创建页签并保留名称、主机、分组、用户名和标签等非敏感字段，同时清空密码与私钥口令。新增 SSH 时还可以按同一主机生成相关协议配置。
 
 Android 客户端当前提供 SSH、SFTP 和端口转发，暂未开放 RDP、VNC、XDMCP、FTP/FTPS、Telnet、串口和 Linux 桌面等其他连接入口；已保存的其他连接配置会保留。桌面端和 Web 模式继续提供上述协议。

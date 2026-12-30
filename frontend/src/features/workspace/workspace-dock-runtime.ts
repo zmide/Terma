@@ -212,6 +212,84 @@ export function setWorkspace(title?: string, subtitle?: string, viewName = "welc
   if (isMobileLayout() && viewName !== "welcome" && resolvedPaneId === workspaceDockState.focusedPaneId && !applicationState.restoringTabs) workspaceServices.termaWorkspaceShell.showMobileWorkspace();
 }
 
+export function replaceWorkspaceTabInPlace(
+  fromKey: string,
+  next: { key: string; title?: string; subtitle?: string; viewName?: string; closable?: boolean; meta?: TabMetadata }
+) {
+  const sourceTab = applicationState.tabs.find(item => item.key === fromKey);
+  const sourcePane = workspaceFindPaneForTab(fromKey);
+  if (!sourceTab || !sourcePane) {
+    setWorkspace(next.title, next.subtitle, next.viewName || 'edit', next.key, true, next.closable !== false, next.meta || {});
+    return next.key;
+  }
+  const viewName = next.viewName || 'edit';
+  const tabMeta = { ...(next.meta || {}) };
+  delete tabMeta.skipToolbarSync;
+  const targetKey = String(next.key || fromKey);
+  const existingTarget = targetKey !== fromKey ? applicationState.tabs.find(item => item.key === targetKey) : undefined;
+  let activePane = sourcePane;
+  let activeTab = sourceTab;
+  if (existingTarget && !sourceTab.pinned) {
+    applicationState.tabs = applicationState.tabs.filter(item => item !== sourceTab);
+    sourcePane.tabs = sourcePane.tabs.filter(key => key !== fromKey);
+    workspacePaneHistoryService().trim(sourcePane);
+    const targetPane = workspaceFindPaneForTab(targetKey) || sourcePane;
+    if (!targetPane.tabs.includes(targetKey)) targetPane.tabs.push(targetKey);
+    activePane = targetPane;
+    activeTab = existingTarget;
+    if (tabMeta.protocol === undefined) delete activeTab.protocol;
+    Object.assign(activeTab, {
+      title: next.title,
+      subtitle: next.subtitle,
+      viewName,
+      closable: next.closable !== false,
+      ...tabMeta
+    });
+  } else {
+    const resolvedKey = existingTarget ? fromKey : targetKey;
+    const index = sourcePane.tabs.indexOf(fromKey);
+    if (resolvedKey !== fromKey && index >= 0) sourcePane.tabs[index] = resolvedKey;
+    if (tabMeta.protocol === undefined) delete sourceTab.protocol;
+    Object.assign(sourceTab, {
+      key: resolvedKey,
+      title: next.title,
+      subtitle: next.subtitle,
+      viewName,
+      closable: next.closable !== false,
+      ...tabMeta
+    });
+    workspacePaneHistoryService().trim(sourcePane);
+  }
+  workspacePaneHistoryService().remember(activePane, activeTab.key, activePane.activeTabKey);
+  activePane.activeTabKey = activeTab.key;
+  workspaceDockState.focusedPaneId = activePane.id;
+  applicationState.activeTabKey = activeTab.key;
+  applicationState.activeView = viewName;
+  const pane = dockLayout.port.pane(activePane.id);
+  const workspace = pane.querySelector<HTMLElement>('.workspace');
+  if (workspace) {
+    const view = workspace.querySelector<HTMLElement>(`#view-${workspaceCssEscape(viewName)}`);
+    workspace.querySelectorAll<HTMLElement>(':scope > .view').forEach(item => { item.hidden = true; });
+    if (view) view.hidden = false;
+    pane.dataset.activeView = viewName;
+    const terminalLike = ['terminal', 'remote-terminal'].includes(viewName);
+    workspace.classList.toggle('terminal-workspace', terminalLike);
+    pane.classList.toggle('terminal-pane', terminalLike);
+    pane.classList.toggle('sftp-pane', viewName === 'sftp');
+  }
+  renderTabs();
+  dockTabs.revealWorkspaceTab(activeTab.key);
+  workspaceServices.termaWorkspaceShell.setHeading(next.subtitle || '');
+  workspaceServices.termaWorkspaceViews!.presentation.syncTitle(next.title, next.subtitle, viewName, activeTab.key, tabMeta);
+  syncFocusedWorkspaceClasses();
+  runInWorkspacePane(activePane.id, () => workspaceServices.termaWorkspaceToolbar?.sync());
+  workspaceServices.termaWorkspacePersistence?.schedule();
+  if (isMobileLayout() && viewName !== 'welcome' && !applicationState.restoringTabs) {
+    workspaceServices.termaWorkspaceShell.showMobileWorkspace();
+  }
+  return activeTab.key;
+}
+
 export function closeTabsByKey(keys: string[], anchorKey = "") {
   const runtime = workspaceServices.termaWorkspaceTabRuntime!;
   const closing = runtime.closing(keys);

@@ -139,7 +139,7 @@ function writeKnownHosts(records, file = KNOWN_HOSTS_FILE) {
   ensurePrivateDirectory(path.dirname(file));
   const body = records.map(knownHostsLine).join("\n");
   fs.writeFileSync(file, body ? `${body}\n` : "", { encoding: "utf8", mode: 0o600 });
-  ensurePrivateFile(file);
+  ensurePrivateFile(file, { force:true });
 }
 
 function writeStore(store) {
@@ -153,7 +153,7 @@ function writeStore(store) {
     fs.copyFileSync(temporary, TRUST_STORE_FILE);
     fs.rmSync(temporary, { force: true });
   }
-  ensurePrivateFile(TRUST_STORE_FILE);
+  ensurePrivateFile(TRUST_STORE_FILE, { force:true });
   writeKnownHosts(normalized.hosts);
 }
 

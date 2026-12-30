@@ -59,7 +59,7 @@ import type {Api} from '../operations/operations-types';
 import {cleanTab} from '../session-efficiency/session-model';
 import {repaintTerminalBroadcast, stopTerminalBroadcast} from '../session-efficiency/terminal-broadcast-workspace';
 import {openConnectionDashboard} from '../connections/connection-dashboard';
-import {openSavedConnectionForm} from '../connections/connection-form-workspace';
+import {ensureNewConnectionFormTab, openSavedConnectionForm} from '../connections/connection-form-workspace';
 import {closeTerminalSession} from '../terminal/terminal-session-lifecycle';
 import type { createFilePageRuntime } from '../files/file-page-runtime';
 
@@ -373,7 +373,7 @@ export const workspaceTabRuntimeHost = (files: Pick<FilePages, 'open' | 'release
   quickTerminal:tab => restoreQuickTerminalTab(tab),
   forwards:id => id === undefined ? undefined : forwardsServices.termaForwardWorkspace.openConnection(id, false),
   forwardManager:() => forwardsServices.termaForwardWorkspace.openManager(false),
-  edit:id => openSavedConnectionForm(id, false),
+  edit:id => Number(id) > 0 ? openSavedConnectionForm(id, false) : ensureNewConnectionFormTab(),
   importData:() => dataExchangeServices.termaExchange.feature().open(false),
   log:(path, title) => logsServices.termaLogReader.feature().service.open(path || '', title || tr('common:log_viewer.default_title'), false),
   command:() => batchServices.termaBatch.open(false),

@@ -307,7 +307,7 @@ function writeSecuritySettings(next) {
     handle = null;
     ensurePrivateFile(temporary);
     fs.renameSync(temporary, SECURITY_FILE);
-    ensurePrivateFile(SECURITY_FILE);
+    ensurePrivateFile(SECURITY_FILE, { force:true });
   } catch (error) {
     if (handle !== null) try { fs.closeSync(handle); } catch {}
     try { fs.rmSync(temporary, { force:true }); } catch {}

@@ -111,7 +111,7 @@ Android 还可通过系统文件界面进行选择性配置迁移，并保存、
 
 ### RDP、VNC 与剪贴板
 
-- SSH 与其他协议使用独立活动入口；RDP、VNC、XDMCP、FTP/FTPS、Telnet 和串口可以单独分组、搜索和新增。
+- SSH 与其他协议使用独立活动入口；RDP、VNC、XDMCP、FTP/FTPS、Telnet 和串口可以单独分组、搜索和新增，也可以在连接创建界面直接切换 SSH 与其他协议类型。
 - 桌面端 RDP 使用系统原生客户端；由 SSH 生成的配置会按目标地址打开，并由客户端询问桌面账号。Android 客户端当前未开放 RDP 入口。
 - macOS 未安装 Windows App 时，可以使用 Microsoft 官方独立 PKG；安装包支持提前放入下载目录后离线安装。
 - VNC 默认使用内置 noVNC，也可选择内置 TigerVNC Viewer、系统客户端或自动模式；自动模式优先 TigerVNC Viewer，启动失败时回退系统客户端，已有明确选择继续保留。

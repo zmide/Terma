@@ -301,6 +301,17 @@
     "select_ssh": "Select an SSH connection"
   },
   "form": {
+    "add_ssh_title": "Add SSH connection",
+    "ssh_subtitle": "Supports terminal, SFTP file management, port forwarding, and X11 forwarding.",
+    "type_switcher_label": "Connection type",
+    "type_switcher_hint": "Switch protocols anytime; name, host, and group are preserved",
+    "type_desc_ssh": "Shell · SFTP",
+    "type_desc_rdp": "Win / XRDP",
+    "type_desc_vnc": "Desktop",
+    "type_desc_xdmcp": "X11 desktop",
+    "type_desc_ftp": "FTP / FTPS",
+    "type_desc_telnet": "Plain shell",
+    "type_desc_serial": "COM / TTY",
     "check_connection": "Check the connection settings",
     "detecting_environment": "Connecting and detecting the remote platform, default shell, and available applications...",
     "detection_complete": "Detection complete: {{platform}}; default shell: {{shell}}; startup profiles available: {{count}}.",

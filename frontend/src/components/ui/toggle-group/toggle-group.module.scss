@@ -1,0 +1,128 @@
+@use '../../../styles/variables/colors' as *;
+
+.root {
+	display: inline-flex;
+	width: fit-content;
+	align-items: center;
+	border-radius: var(--tile-toggle-group-radius, #{$radius});
+
+	&[data-orientation='horizontal'] {
+		> *:not(:first-child) {
+			border-left: none;
+			border-top-left-radius: 0;
+			border-bottom-left-radius: 0;
+		}
+
+		> *:not(:last-child) {
+			border-top-right-radius: 0;
+			border-bottom-right-radius: 0;
+		}
+	}
+
+	&[data-orientation='vertical'] {
+		flex-direction: column;
+		align-items: stretch;
+
+		> *:not(:first-child) {
+			border-top: none;
+			border-top-left-radius: 0;
+			border-top-right-radius: 0;
+		}
+
+		> *:not(:last-child) {
+			border-bottom-right-radius: 0;
+			border-bottom-left-radius: 0;
+		}
+	}
+}
+
+.item {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: var(--tile-toggle-group-gap, #{$spacing-2});
+	white-space: nowrap;
+	border-radius: var(--tile-toggle-group-radius, #{$radius});
+	border: 1px solid transparent;
+	font-size: var(--tile-toggle-group-font-size, #{$text-sm});
+	line-height: var(--tile-toggle-group-line-height, inherit);
+	font-weight: $font-medium;
+	transition:
+		color $transition-fast,
+		background-color $transition-fast,
+		border-color $transition-fast,
+		box-shadow $transition-fast;
+	outline: none;
+	cursor: pointer;
+
+	&:focus-visible {
+		border-color: var(--tile-toggle-group-focus-border, #{$ring});
+		box-shadow: var(--tile-toggle-group-focus-shadow, 0 0 0 3px color-mix(in srgb, #{$ring} 50%, transparent));
+		z-index: 1;
+	}
+
+	&:disabled {
+		pointer-events: none;
+		opacity: 0.5;
+		cursor: not-allowed;
+	}
+
+	svg {
+		pointer-events: none;
+		flex-shrink: 0;
+		width: 1rem;
+		height: 1rem;
+	}
+
+	// 状态
+	&[data-state='on'] {
+		background-color: var(--tile-toggle-group-selected-background, #{$accent});
+		color: var(--tile-toggle-group-selected-color, #{$accent-foreground});
+	}
+
+	&[data-state='off'] {
+		background-color: transparent;
+		color: $foreground;
+
+		&:hover:not(:disabled) {
+			background-color: var(--tile-toggle-group-hover-background, #{$muted});
+			color: var(--tile-toggle-group-hover-color, #{$muted-foreground});
+		}
+	}
+
+	// 样式变体
+	&.variantOutline {
+		border-color: var(--tile-toggle-group-border, #{$border});
+		box-shadow: var(--tile-toggle-group-shadow, #{$shadow-sm});
+	}
+
+	&.variantGhost {
+		background-color: transparent;
+
+		&[data-state='on'] {
+			background-color: var(--tile-toggle-group-ghost-selected-background, #{$muted});
+			color: var(--tile-toggle-group-ghost-selected-color, #{$muted-foreground});
+		}
+	}
+
+	// 尺寸变体
+	&.sizeDefault {
+		height: var(--tile-toggle-group-height, 2.25rem);
+		min-width: var(--tile-toggle-group-height, 2.25rem);
+		padding: 0 var(--tile-toggle-group-padding-inline, #{$spacing-2});
+	}
+
+	&.sizeSm {
+		height: var(--tile-toggle-group-sm-height, 2rem);
+		min-width: var(--tile-toggle-group-sm-height, 2rem);
+		padding: 0 var(--tile-toggle-group-sm-padding-inline, #{$spacing-1_5});
+		font-size: var(--tile-toggle-group-sm-font-size, #{$text-sm});
+		border-radius: var(--tile-toggle-group-sm-radius, #{$radius});
+	}
+
+	&.sizeLg {
+		height: var(--tile-toggle-group-lg-height, 2.5rem);
+		min-width: var(--tile-toggle-group-lg-height, 2.5rem);
+		padding: 0 var(--tile-toggle-group-lg-padding-inline, #{$spacing-2_5});
+	}
+}

@@ -39,6 +39,8 @@ function loadConnectionViews() {
     if (name.includes("TermaButton")) return {TermaButton:(_props, {attrs, slots}) => vue.h("button", attrs, slots.default?.())};
     if (name.includes("connection-mount")) return {connectionIcon:() => vue.h("i"), connectionEmptyState:(_, title) => vue.h("span", title)};
     if (name.includes("RemoteProfileForm")) return {RemoteProfileForm:vue.defineComponent({render:() => null})};
+    if (name === "./ConnectionTypeSwitcher") return {ConnectionTypeSwitcher:vue.defineComponent({render:() => null})};
+    if (name === "@/shared/browser-ui") return {otherConnectionsEnabled:() => true};
     if (name === "./ConnectionBulkFields") return {ConnectionBulkFields:vue.defineComponent({render:() => null})};
     if (name === "../remote/profile-host-groups") return loadFrontendService("frontend/src/features/remote/profile-host-groups.ts");
     if (name.includes("SettingsPasswordField")) return {};

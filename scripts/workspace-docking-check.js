@@ -72,7 +72,7 @@ function loadWorkspaceHost(sandbox) {
       return {openConnectionDashboard: sandbox.openServerDashboard};
     }
     if (dependency === '../connections/connection-form-workspace') {
-      return {openSavedConnectionForm: sandbox.editConnection};
+      return {openSavedConnectionForm: sandbox.editConnection, ensureNewConnectionFormTab: sandbox.newConnection || (() => {})};
     }
     if (dependency === '../session-efficiency/terminal-broadcast-workspace') {
       return {repaintTerminalBroadcast() {}, stopTerminalBroadcast() {}};

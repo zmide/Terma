@@ -26,7 +26,7 @@ const { buildRemoteStartupCommand } = require("./terminal-startup");
 const { buildTerminalSessionCommand } = require("./terminal-session");
 const { isHostTrustError, systemHostKeyArgs } = require("./ssh-host-trust");
 const { allowedIdentityPath, assertAllowedIdentityPath, looksLikePrivateKeyData } = require("./identity-path");
-const { ensurePrivateDirectory, ensurePrivateFile } = require("./storage-permissions");
+const { ensurePrivateDirectory, ensurePrivateFile, readWindowsAclStatus } = require("./storage-permissions");
 const { formatRemoteEndpoint } = require("./remote-host");
 const {ownForwardStart, cancelForwardStarts} = require("./services/forward-start-service");
 const {authenticationError} = require("./services/ssh-interactive-auth-service");
@@ -272,44 +272,12 @@ function projectManagedIdentity(file) {
   return samePath(path.dirname(path.resolve(String(file || ""))), SSH_DIR);
 }
 
-function windowsAclPrincipals(output, file) {
-  const target = path.resolve(String(file || ""));
-  return String(output || "").split(/\r?\n/).map((line) => {
-    let acl = line.trim();
-    if (!acl) return "";
-    if (acl.toLowerCase().startsWith(target.toLowerCase())) acl = acl.slice(target.length).trim();
-    const match = acl.match(/^(.+?):(?:\([^)]+\))+/);
-    return match ? match[1].trim() : "";
-  }).filter(Boolean);
-}
-
-function windowsAllowedAclPrincipals() {
-  const username = String(process.env.USERNAME || "").trim();
-  const domain = String(process.env.USERDOMAIN || "").trim();
-  const account = username ? (domain ? `${domain}\\${username}` : username) : "";
-  return new Set([
-    account,
-    username,
-    "nt authority\\system",
-    "builtin\\administrators",
-    "s-1-5-18",
-    "s-1-5-32-544",
-    "*s-1-5-18",
-    "*s-1-5-32-544"
-  ].map(item => item.toLowerCase()).filter(Boolean));
-}
-
-function unexpectedWindowsAclPrincipals(principals) {
-  const allowed = windowsAllowedAclPrincipals();
-  return principals.filter(principal => !allowed.has(principal.toLowerCase()));
-}
-
 function securePrivateKeyPermissions(file) {
   const allowed = assertAllowedIdentityPath(String(file || ""));
   file = allowed;
   if (!projectManagedIdentity(file)) return identityPermissionStatus(file);
-  ensurePrivateDirectory(SSH_DIR, { required:true });
-  ensurePrivateFile(file, { required:true });
+  ensurePrivateDirectory(SSH_DIR, { required:true, force:true });
+  ensurePrivateFile(file, { required:true, force:true });
   const status = identityPermissionStatus(file);
   if (!status.ok) {
     const error: any = new Error(`Terma 管理的 SSH 私钥权限不安全：${status.details || file}`);
@@ -353,21 +321,24 @@ function identityPermissionStatus(file) {
       if (!item.ok) item.issues.push("mode");
       return item;
     }
-    const result = spawnSync("icacls", [file], { encoding: "utf8", windowsHide:true });
-    const output = `${result.stdout || ""}${result.stderr || ""}`.trim();
-    if (result.error || result.status !== 0 || !output) {
-      item.details = `无法读取 Windows ACL${result.status != null ? `（退出码 ${result.status}）` : ""}`;
+    let acl;
+    try {
+      acl = readWindowsAclStatus(file);
+    } catch (error) {
+      item.details = `无法读取 Windows ACL${error?.message ? `：${error.message}` : ""}`;
       item.issues.push("acl-read");
       return item;
     }
-    const principals = windowsAclPrincipals(output, file);
-    const unexpected = unexpectedWindowsAclPrincipals(principals);
-    item.ok = principals.length > 0 && unexpected.length === 0;
+    const allowedSids = new Set([acl.userSid, "S-1-5-18", "S-1-5-32-544"]);
+    const unexpected = (acl.sids || []).filter(sid => !allowedSids.has(sid));
+    item.ok = acl.sids.length > 0 && !acl.hasDeny && unexpected.length === 0;
     item.details = item.ok
       ? "权限正常：仅当前用户、SYSTEM 或 Administrators 等受限账户可访问"
-      : unexpected.length
-        ? `权限过宽或包含未识别账户：${unexpected.join("、")}`
-        : "无法识别 Windows ACL 权限主体";
+      : acl.hasDeny
+        ? "Windows ACL 包含未预期的拒绝规则"
+        : unexpected.length
+          ? `权限过宽或包含未识别账户：${unexpected.join("、")}`
+          : "无法识别 Windows ACL 权限主体";
     if (!item.ok) item.issues.push("acl");
     return item;
   } catch (error) {
@@ -381,7 +352,7 @@ function repairIdentityFile(file) {
   file = assertAllowedIdentityPath(String(file || ""));
   if (!file || !fs.existsSync(file)) throw new Error("私钥文件不存在");
   if (projectManagedIdentity(file)) return securePrivateKeyPermissions(file);
-  ensurePrivateFile(file, { required:true });
+  ensurePrivateFile(file, { required:true, force:true });
   const status = identityPermissionStatus(file);
   if (!status.ok) throw new Error(`SSH 私钥权限修复后仍不安全：${status.details || file}`);
   return status;

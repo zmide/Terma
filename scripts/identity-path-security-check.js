@@ -57,9 +57,10 @@ try {
   const originalChildSpawnSync = childProcess.spawnSync;
   let permissionCheckOptions;
   childProcess.spawnSync = (command, args, options) => {
-    if (command === "icacls") permissionCheckOptions = options;
+    if (/powershell(?:\.exe)?$/i.test(String(command || ""))) permissionCheckOptions = options;
     return originalChildSpawnSync(command, args, options);
   };
+  const storagePermissions = require("../dist/storage-permissions");
   const ssh = require("../dist/ssh");
   childProcess.spawnSync = originalChildSpawnSync;
   const sshCommand = require("../dist/ssh-command");
@@ -88,7 +89,10 @@ try {
   if (process.platform === "win32") {
     ssh.identityPermissionStatus(allowedKey);
     assert.equal(permissionCheckOptions?.windowsHide, true, "Windows identity checks hide the console window");
-    const granted = spawnSync("icacls", [allowedKey, "/grant", "*S-1-5-32-546:R"], {encoding:"utf8"});
+    const escapedKey = allowedKey.replaceAll("'", "''");
+    const granted = spawnSync("powershell", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command",
+      `$acl=Get-Acl -LiteralPath '${escapedKey}'; $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule([System.Security.Principal.SecurityIdentifier]'S-1-5-32-546','Read','None','None','Allow'))); Set-Acl -LiteralPath '${escapedKey}' -AclObject $acl`],
+      {encoding:"utf8", windowsHide:true});
     if (granted.status === 0) {
       windowsAclChecked = true;
       const unsafeStatus = ssh.identityPermissionStatus(allowedKey);
@@ -96,6 +100,7 @@ try {
       assert.ok(unsafeStatus.issues.includes("acl"));
       assert.equal(ssh.repairIdentityFile(allowedKey).ok, true);
     }
+    assert.ok(storagePermissions.readWindowsAclStatus, "Windows ACL helper must be exported");
   }
 
   const allowedId = db.insertConnection(connection("allowed", allowedKey), "");

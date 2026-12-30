@@ -6,7 +6,13 @@ export function createFileListWindow<T>() {
     const limit = Math.max(1, Math.trunc(pageSize) || 200);
     if (identity !== next || limit !== size) {pages.clear(); identity = next; size = limit;}
     total = Math.max(0, Math.trunc(count) || 0);
+    if (total === 0 && entries.length === 0) {pages.clear(); return;}
     pages.set(Math.max(1, Math.trunc(page) || 1), [...entries].slice(0, size));
+    if (total > 0) {
+      for (const cachedPage of pages.keys()) {
+        if ((cachedPage - 1) * size >= total) pages.delete(cachedPage);
+      }
+    }
   }
   function range(top: number, height: number, rowHeight: number) {
     const row = Math.max(1, rowHeight), first = Math.max(0, Math.min(Math.max(0, total - 1), Math.floor(top / row)));
@@ -26,5 +32,5 @@ export function createFileListWindow<T>() {
     return {items, top: start * row, bottom: (total - end) * row, missingPage, first, last: Math.min(total, first + Math.ceil(height / row))};
   }
   function loaded() {return [...pages].sort(([a], [b]) => a - b).flatMap(([, entries]) => entries);}
-  return {sync, range, loaded, clear() {pages.clear(); identity = ''; total = 0;}, pageCount: () => pages.size};
+  return {sync, range, loaded, clear() {pages.clear(); identity = ''; total = 0;}, pageCount: () => pages.size, hasPage: (page: number) => pages.has(page)};
 }

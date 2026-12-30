@@ -15,6 +15,8 @@ import { remoteQuickOpen } from '../settings/quick-open-preference';
 import { filePickerPresentation } from '../../shared/form-controls';
 import { connectionIcon, connectionEmptyState, paintConnectionView, paintConnectionModal, releaseConnectionView, setConnectionGroupSave } from './connection-mount';
 import { RemoteProfileForm } from './RemoteProfileForm';
+import { ConnectionTypeSwitcher } from './ConnectionTypeSwitcher';
+import { otherConnectionsEnabled } from '@/shared/browser-ui';
 import { ConnectionBulkFields } from './ConnectionBulkFields';
 import { profileHostGroups } from '../remote/profile-host-groups';
 import { sections as exchangeSections, sectionKey as exchangeSectionKey } from '../data-exchange/exchange-model';
@@ -144,7 +146,9 @@ export function renderRemoteProfileEditor(scope: ConnectionViewPort, profile: im
         servicePort: callbacks.servicePort,
         key: callbacks.ownerKey,
         onTest: callbacks.onTest,
-        onClose: callbacks.onClose
+        onClose: callbacks.onClose,
+        onProtocolChange: callbacks.onProtocolChange,
+        onSwitchToSsh: callbacks.onSwitchToSsh
     }));
 }
 
@@ -810,9 +814,30 @@ export function renderExplorerTools(scope: ConnectionViewPort): any {
 }
 export function connectionFormView(scope: ConnectionViewPort, editing = false): any {
     const uploadName = filePickerPresentation((scope.$('key_upload') as HTMLInputElement | null)?.files || null, scope.tr);
+    const showTypeSwitcher = !editing && otherConnectionsEnabled();
     return [h("div", {
-            "class": "panel"
-        }, [h("form", {
+            "class": "panel connection-editor-panel"
+        }, [!editing ? h("div", {
+                "class": "workspace-head"
+            }, [h("div", {}, [h("h2", {
+                        "data-i18n": "connections:form.add_ssh_title"
+                    }, [scope.tr("connections:form.add_ssh_title")]), h("div", {
+                        "class": "subtitle", "data-i18n": "connections:form.ssh_subtitle"
+                    }, [scope.tr("connections:form.ssh_subtitle")])]), h("span", {
+                    "class": "protocol-badge protocol-ssh"
+                }, [connectionIcon("terminal"), " SSH"])]) : null,
+            showTypeSwitcher ? h(ConnectionTypeSwitcher, {
+                modelValue: 'ssh',
+                language: document.documentElement.lang,
+                includeSsh: true,
+                tr: scope.tr,
+                protocolLabel: scope.remoteProtocolLabel,
+                onSelect: (target: string) => {
+                    const form = scope.$('connectionForm') as HTMLFormElement | null;
+                    if (form) scope.switchNewConnectionType?.(form, target);
+                }
+            }) : null,
+            h("form", {
                 "id": "connectionForm"
             }, [h("input", {
                     "type": "hidden", "id": "conn_id"

@@ -237,7 +237,7 @@ export class DatabaseTransferStore {
       const expectedType = legacyBundle ? "tunneldesk-backup-v2" : "terma-backup-v3";
       if (metadata.type !== expectedType) throw new Error("不支持的迁移包版本");
       await pipeline(fs.createReadStream(upload, { start: databaseOffset }), fs.createWriteStream(database, { flags: "wx", mode:0o600 }));
-      ensurePrivateFile(database);
+      ensurePrivateFile(database, { force:true });
       return {
         format: legacyBundle ? "bundle-v2" : "bundle-v3",
         security: normalizeSecurity(metadata.security),
@@ -265,7 +265,7 @@ export class DatabaseTransferStore {
       } catch {
         const raw = Buffer.from(parsed.payload_base64, "base64");
         fs.writeFileSync(database, raw, { mode:0o600 });
-        ensurePrivateFile(database);
+        ensurePrivateFile(database, { force:true });
         return { format, security: null, identityBindings, credentialBindings };
       }
     }
@@ -273,7 +273,7 @@ export class DatabaseTransferStore {
       throw new Error("旧版迁移包格式无效");
     }
     fs.writeFileSync(database, Buffer.from(payload.database_base64, "base64"), { mode:0o600 });
-    ensurePrivateFile(database);
+    ensurePrivateFile(database, { force:true });
     return {
       format,
       security: normalizeSecurity(payload.security),

@@ -85,6 +85,7 @@ renderConnectionExtraArgsDiagnostics: (...args: any[]) => any;
 groupNames: (...args: any[]) => any;
 localizedIdentityFileLabel: (...args: any[]) => any;
 refreshIcons: (...args: any[]) => any;
+switchNewConnectionType?(form: HTMLFormElement, target: string): boolean;
 setWorkspace: (...args: any[]) => any;
 loadStartupSummary(box?: HTMLElement | null): void;
 startupSummaryStatus(box: HTMLElement): StartupSummary | undefined;

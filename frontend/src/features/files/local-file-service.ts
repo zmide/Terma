@@ -112,12 +112,29 @@ export class LocalFileService {
     } else { state.selected.clear(); state.selected.add(path); state.anchorPath = path; }
     state.activePath = state.selected.has(path) ? path : ''; this.selected(key); this.ports.changed(key, state);
   }
+  private pruneSelection(key: string, validPaths: Set<string>) {
+    const state = this.state(key);
+    for (const path of [...state.selected]) if (!validPaths.has(path)) state.selected.delete(path);
+    const records = this.selections.get(key);
+    if (records) {
+      for (const path of [...records.keys()]) if (!state.selected.has(path)) records.delete(path);
+    }
+    if (state.activePath && !state.selected.has(state.activePath)) state.activePath = '';
+    if (state.anchorPath && !validPaths.has(state.anchorPath)) state.anchorPath = '';
+  }
   selectAll(key: string, checked: boolean) {
     const state = this.state(key);
-    for (const item of this.listed(key)) if (item.type !== 'drive') { if (checked) state.selected.add(item.path); else state.selected.delete(item.path); }
-    state.anchorPath = this.listed(key).find(item => item.type !== 'drive')?.path || ''; this.selected(key); this.ports.changed(key, state);
+    const loaded = this.listed(key);
+    if (!checked && loaded.length >= state.total) {
+      state.selected.clear();
+      this.selections.delete(key);
+    } else {
+      for (const item of loaded) if (item.type !== 'drive') { if (checked) state.selected.add(item.path); else state.selected.delete(item.path); }
+    }
+    if (state.activePath && !state.selected.has(state.activePath)) state.activePath = '';
+    state.anchorPath = loaded.find(item => item.type !== 'drive')?.path || ''; this.selected(key); this.ports.changed(key, state);
   }
-  clear(key: string) { const state = this.state(key); state.selected.clear(); state.activePath = ''; this.ports.changed(key, state); }
+  clear(key: string) { const state = this.state(key); state.selected.clear(); this.selections.delete(key); state.activePath = ''; state.anchorPath = ''; this.ports.changed(key, state); }
   reload(key: string, options: LoadOptions = {}) {
     const state = this.states.get(key);
     return this.load(key, state?.fileSource ? { path: options.path ?? state.path, location: 'directory' } : { ...options, refresh: true });
@@ -157,7 +174,14 @@ export class LocalFileService {
         page: source ? (options.page || (same ? state.page : 1)) : Math.max(1, integer(data.page, 1)), pageSize: source ? state.pageSize : Math.max(25, integer(data.page_size, 50, 200)),
         total: integer(data.total, data.entries.length), totalPages: Math.max(1, integer(data.total_pages, 1)), loaded: true });
       state.listRevision = (state.listRevision || 0) + (options.continuous ? 0 : 1);
-      if (!same) { state.selected.clear(); this.selections.delete(key); state.activePath = ''; state.scrollTop = 0; }
+      if (!same) { state.selected.clear(); this.selections.delete(key); state.activePath = ''; state.anchorPath = ''; state.scrollTop = 0; }
+      else if (!options.continuous) {
+        const query = source ? state.query.toLocaleLowerCase() : '';
+        const validPaths = new Set(state.entries
+          .filter(item => item.type !== 'drive' && (!query || item.name.toLocaleLowerCase().includes(query)))
+          .map(item => item.path));
+        this.pruneSelection(key, validPaths);
+      }
       if (!options.historyNavigation) this.remember(state);
       this.ports.committed(key, state);
     } catch (error) {
@@ -178,7 +202,14 @@ export class LocalFileService {
     if(typeof value!=='string'||value.includes('\0'))return false;
     const state = this.state(key), source=state.fileSource, path=state.path, location=state.location; state.query = value; state.page = 1; clearTimeout(this.timers.get(key));
     this.loads.get(key)?.abort();this.loads.delete(key);state.loading=state.webLoading=false;
-    if (state.fileSource) this.ports.changed(key, state);
+    if (state.fileSource) {
+      const query = value.toLocaleLowerCase();
+      const validPaths = new Set(state.entries
+        .filter(item => item.type !== 'drive' && (!query || item.name.toLocaleLowerCase().includes(query)))
+        .map(item => item.path));
+      this.pruneSelection(key, validPaths);
+      this.ports.changed(key, state);
+    }
     else this.timers.set(key, setTimeout(() => { if (this.states.get(key) === state && state.fileSource===source && state.path===path && state.location===location && state.query===value) void this.load(key, { page: 1 }); }, 180));
     return true;
   }
