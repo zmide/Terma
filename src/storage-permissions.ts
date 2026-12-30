@@ -63,25 +63,6 @@ function windowsAclSidsFromSddl(output) {
   return [...new Set(sids)];
 }
 
-function windowsAclSids(target) {
-  const resolved = path.resolve(target);
-  const temporaryDirectory = fs.mkdtempSync(path.join(os.tmpdir(), "terma-acl-"));
-  const aclFile = path.join(temporaryDirectory, "acl.txt");
-  try {
-    const result = spawnSync(windowsSystemExecutable("icacls.exe"), [resolved, "/save", aclFile, "/c"], {windowsHide:true});
-    if (result.error || result.status !== 0) {
-      throw new Error(windowsCommandFailure(result, "读取 Windows ACL"));
-    }
-    const data = fs.readFileSync(aclFile);
-    const text = data.includes(0) ? data.toString("utf16le") : data.toString("utf8");
-    const sids = windowsAclSidsFromSddl(text);
-    if (!sids.length) throw new Error("无法读取 Windows ACL SID");
-    return sids;
-  } finally {
-    fs.rmSync(temporaryDirectory, {recursive:true, force:true});
-  }
-}
-
 function windowsCommandFailure(result, operation) {
   if (result?.error?.message) return `${operation}失败：${result.error.message}`;
   const output = Buffer.concat([
@@ -115,41 +96,149 @@ function permissionError(target, detail, options: any = {}) {
   return false;
 }
 
-function ensurePrivateWindowsPath(target, directory, options: any = {}) {
-  const resolved = path.resolve(target);
-  const cacheKey = `${directory ? "d" : "f"}:${resolved.toLowerCase()}`;
-  if (securedWindowsPaths.has(cacheKey)) return true;
-  const userSid = windowsUserSid();
-  if (!userSid) return permissionError(resolved, "无法识别当前 Windows 用户 SID", options);
-  const rights = directory ? "(OI)(CI)F" : "F";
-  const allowed = new Set([
-    userSid,
-    "S-1-5-18",
-    "S-1-5-32-544"
-  ]);
-  const run = args => spawnSync(windowsSystemExecutable("icacls.exe"), [resolved, ...args], {windowsHide:true});
-  try {
-    // Establish the private explicit ACL before removing inherited entries. If
-    // icacls is interrupted or the grant fails, the path keeps its existing
-    // inherited access instead of being left with an empty, unusable DACL.
-    const grant = run(["/grant:r", `*${userSid}:${rights}`, `*S-1-5-18:${rights}`, `*S-1-5-32-544:${rights}`]);
-    if (grant.status !== 0) return permissionError(resolved, windowsCommandFailure(grant, "写入 Windows ACL"), options);
-    const inheritance = run(["/inheritance:r"]);
-    if (inheritance.status !== 0) return permissionError(resolved, windowsCommandFailure(inheritance, "关闭 Windows ACL 继承"), options);
-    for (const sid of windowsAclSids(resolved)) {
-      if (allowed.has(sid)) continue;
-      const removed = run(["/remove:g", `*${sid}`]);
-      if (removed.status !== 0) return permissionError(resolved, `无法移除 ACL 主体 ${sid}`, options);
-    }
-    for (const principal of ["*S-1-5-11", "*S-1-5-32-545", "*S-1-1-0"]) run(["/remove:g", principal]);
-    const unexpected = windowsAclSids(resolved).filter(sid => !allowed.has(sid));
-    if (unexpected.length) return permissionError(resolved, `仍包含未授权 ACL 主体：${unexpected.join(", ")}`, options);
-    securedWindowsPaths.add(cacheKey);
-    permissionFailures.delete(resolved.toLowerCase());
-    return true;
-  } catch (error) {
-    return permissionError(resolved, error.message || String(error), options);
+const SYSTEM_SID = "S-1-5-18";
+const ADMINISTRATORS_SID = "S-1-5-32-544";
+const POWERSHELL_RELATIVE_PATH = "WindowsPowerShell\\v1.0\\powershell.exe";
+const WINDOWS_ACL_PAYLOAD_ENV = "TERMA_ACL_PAYLOAD_B64";
+
+const WINDOWS_HARDEN_ACL_SCRIPT = [
+  "$ErrorActionPreference='Stop'",
+  "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8",
+  `$payload=[System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:${WINDOWS_ACL_PAYLOAD_ENV})) | ConvertFrom-Json`,
+  "$userSid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User",
+  "$userSidText=$userSid.Value.ToUpperInvariant()",
+  "$allowed=@($userSid,[System.Security.Principal.SecurityIdentifier]'S-1-5-18',[System.Security.Principal.SecurityIdentifier]'S-1-5-32-544')",
+  "$results=@()",
+  "foreach($entry in @($payload)){",
+  "  $target=[string]$entry.path",
+  "  $isDir=[bool]$entry.directory",
+  "  try{",
+  "    $acl=Get-Acl -LiteralPath $target",
+  "    $acl.SetAccessRuleProtection($true,$false)",
+  "    foreach($rule in @($acl.GetAccessRules($true,$false,[System.Security.Principal.SecurityIdentifier]))){[void]$acl.RemoveAccessRuleSpecific($rule)}",
+  "    $inheritance=if($isDir){[System.Security.AccessControl.InheritanceFlags]'ContainerInherit,ObjectInherit'}else{[System.Security.AccessControl.InheritanceFlags]::None}",
+  "    foreach($sid in $allowed){$acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($sid,[System.Security.AccessControl.FileSystemRights]::FullControl,$inheritance,[System.Security.AccessControl.PropagationFlags]::None,[System.Security.AccessControl.AccessControlType]::Allow)))}",
+  "    Set-Acl -LiteralPath $target -AclObject $acl",
+  "    $verify=Get-Acl -LiteralPath $target",
+  "    $results+=[pscustomobject]@{ok=$true;path=$target;directory=$isDir;protected=[bool]$verify.AreAccessRulesProtected;sddl=[string]$verify.Sddl}",
+  "  }catch{",
+  "    $results+=[pscustomobject]@{ok=$false;path=$target;directory=$isDir;error=[string]$_.Exception.Message}",
+  "  }",
+  "}",
+  "[pscustomobject]@{userSid=$userSidText;results=$results} | ConvertTo-Json -Compress -Depth 4"
+].join("\n");
+
+const WINDOWS_READ_ACL_SCRIPT = [
+  "$ErrorActionPreference='Stop'",
+  "[Console]::OutputEncoding=[System.Text.Encoding]::UTF8",
+  `$target=[System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:${WINDOWS_ACL_PAYLOAD_ENV}))`,
+  "$userSid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value.ToUpperInvariant()",
+  "$acl=Get-Acl -LiteralPath $target",
+  "$sids=@()",
+  "$hasDeny=$false",
+  "foreach($rule in @($acl.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier]))){",
+  "  $sids+=[string]$rule.IdentityReference.Value.ToUpperInvariant()",
+  "  if($rule.AccessControlType -eq [System.Security.AccessControl.AccessControlType]::Deny){$hasDeny=$true}",
+  "}",
+  "[pscustomobject]@{userSid=$userSid;protected=[bool]$acl.AreAccessRulesProtected;sddl=[string]$acl.Sddl;sids=@($sids|Select-Object -Unique);hasDeny=$hasDeny} | ConvertTo-Json -Compress -Depth 4"
+].join("\n");
+
+function runWindowsAclPowerShell(script, payload) {
+  const encodedPayload = Buffer.from(typeof payload === "string" ? payload : JSON.stringify(payload), "utf8").toString("base64");
+  const env = { ...process.env, [WINDOWS_ACL_PAYLOAD_ENV]: encodedPayload };
+  const result = spawnSync(windowsSystemExecutable(POWERSHELL_RELATIVE_PATH), [
+    "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script
+  ], { env, encoding: "utf8", windowsHide: true });
+  if (result.error || result.status !== 0) {
+    throw new Error(windowsCommandFailure(result, "调用 Windows ACL API"));
   }
+  const output = String(result.stdout || "").replace(/^\uFEFF/, "").trim();
+  if (!output) throw new Error("Windows ACL API 未返回数据");
+  return JSON.parse(output);
+}
+
+function readWindowsAclStatus(target) {
+  const resolved = path.resolve(String(target || ""));
+  const data = runWindowsAclPowerShell(WINDOWS_READ_ACL_SCRIPT, resolved);
+  const userSid = String(data?.userSid || "").trim().toUpperCase();
+  if (!/^S-\d-(?:\d+-)+\d+$/i.test(userSid)) throw new Error("无法识别当前 Windows 用户 SID");
+  const sddl = String(data?.sddl || "");
+  const sids = Array.isArray(data?.sids)
+    ? [...new Set(data.sids.map(item => String(item || "").trim().toUpperCase()).filter(Boolean))]
+    : windowsAclSidsFromSddl(sddl);
+  return {
+    userSid,
+    protected: Boolean(data?.protected),
+    sddl,
+    sids,
+    hasDeny: Boolean(data?.hasDeny || /\(D;/i.test(sddl))
+  };
+}
+
+function verifyHardenedWindowsSddl(userSid, sddl, isProtected) {
+  const sddlText = String(sddl || "");
+  if (!isProtected || !/D:P/i.test(sddlText)) return "Windows ACL 继承未成功关闭";
+  if (/\(D;/i.test(sddlText)) return "Windows ACL 包含未预期的拒绝规则";
+  const allowed = new Set([userSid, SYSTEM_SID, ADMINISTRATORS_SID]);
+  const sids = windowsAclSidsFromSddl(sddlText);
+  const unexpected = sids.filter(sid => !allowed.has(sid));
+  if (unexpected.length) return `仍包含未授权 ACL 主体：${unexpected.join(", ")}`;
+  for (const requiredSid of allowed) {
+    if (!sids.includes(requiredSid)) return `缺少必需的 ACL 主体：${requiredSid}`;
+  }
+  return "";
+}
+
+function applyPrivateWindowsBatch(items, options: any = {}) {
+  const force = Boolean(options?.force);
+  const pending = [];
+  for (const item of items) {
+    const resolved = path.resolve(item.target);
+    const cacheKey = `${item.directory ? "d" : "f"}:${resolved.toLowerCase()}`;
+    if (force) securedWindowsPaths.delete(cacheKey);
+    if (force || !securedWindowsPaths.has(cacheKey)) pending.push({ path: resolved, directory: Boolean(item.directory), cacheKey });
+  }
+  if (!pending.length) return true;
+  let response;
+  try {
+    response = runWindowsAclPowerShell(WINDOWS_HARDEN_ACL_SCRIPT, pending.map(({ path: p, directory }) => ({ path: p, directory })));
+  } catch (error) {
+    const message = error?.message || String(error);
+    let allOk = true;
+    for (const item of pending) {
+      if (!permissionError(item.path, message, options)) allOk = false;
+    }
+    return allOk;
+  }
+  const userSid = String(response?.userSid || "").trim().toUpperCase();
+  if (!/^S-\d-(?:\d+-)+\d+$/i.test(userSid)) {
+    let allOk = true;
+    for (const item of pending) {
+      if (!permissionError(item.path, "无法识别当前 Windows 用户 SID", options)) allOk = false;
+    }
+    return allOk;
+  }
+  const results = new Map<string, any>((Array.isArray(response?.results) ? response.results : []).map(item => [String(item?.path || "").toLowerCase(), item]));
+  let allOk = true;
+  for (const item of pending) {
+    const result: any = results.get(item.path.toLowerCase());
+    if (!result || !result.ok) {
+      if (!permissionError(item.path, result?.error || "写入 Windows ACL 失败", options)) allOk = false;
+      continue;
+    }
+    const verifyError = verifyHardenedWindowsSddl(userSid, result.sddl, Boolean(result.protected));
+    if (verifyError) {
+      if (!permissionError(item.path, verifyError, options)) allOk = false;
+      continue;
+    }
+    securedWindowsPaths.add(item.cacheKey);
+    permissionFailures.delete(item.path.toLowerCase());
+  }
+  return allOk;
+}
+
+function ensurePrivateWindowsPath(target, directory, options: any = {}) {
+  return applyPrivateWindowsBatch([{ target, directory }], options);
 }
 
 function ensurePrivateDirectory(directory, options: any = {}) {
@@ -180,6 +269,25 @@ function ensurePrivateFile(file, options: any = {}) {
 }
 
 function assertPrivateStorage(items = []) {
+  if (process.platform === "win32") {
+    const targets = [];
+    for (const item of items) {
+      if (!item?.path) continue;
+      const target = String(item.path);
+      try {
+        if (item.directory) {
+          fs.mkdirSync(target, { recursive: true, mode: 0o700 });
+          targets.push({ target, directory: true });
+        } else if (fs.existsSync(target)) {
+          targets.push({ target, directory: false });
+        }
+      } catch (error) {
+        permissionError(target, error.message || String(error), { required: true });
+      }
+    }
+    applyPrivateWindowsBatch(targets, { required: true });
+    return true;
+  }
   for (const item of items) {
     if (!item?.path) continue;
     if (item.directory) ensurePrivateDirectory(item.path, {required:true});
@@ -199,6 +307,7 @@ module.exports = {
   assertPrivateStorage,
   ensurePrivateDirectory,
   ensurePrivateFile,
+  readWindowsAclStatus,
   storagePermissionFailureKind,
   storagePermissionDiagnostics,
   windowsUserSidFromOutput,

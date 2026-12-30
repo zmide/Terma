@@ -18,7 +18,7 @@ export interface LocalBridge {
 export function createLocalTerminalSession(bridge: LocalBridge, profile: LocalProfile, elevated: boolean, changed: () => void) {
   const key = crypto.randomUUID(), element = document.createElement('div');
   element.className = 'panel-local-terminal'; element.dataset.i18nSkip = ''; element.dataset.localSession = key;
-  let term: Terminal | null = null, fit: FitAddon | null = null, disposed = false, started = false;
+  let term: Terminal | null = null, fit: FitAddon | null = null, disposed = false, started = false, activeRemote = false;
   const state = {key, profile, elevated, pending: false, running: false, failed: false};
   const fail = () => {state.failed = true; changed();};
   const off = bridge.onLocalTerminal(event => {
@@ -26,7 +26,7 @@ export function createLocalTerminalSession(bridge: LocalBridge, profile: LocalPr
     if (event.type === 'data' && typeof event.data === 'string') term?.write(event.data);
     if (event.type === 'ready') {state.running = true; state.pending = false; refit();}
     if (event.type === 'exit' || event.type === 'error') {
-      state.running = false; state.pending = false; state.failed = event.type === 'error';
+      activeRemote = false; state.running = false; state.pending = false; state.failed = event.type === 'error';
     }
     if (event.type !== 'data') changed();
   });
@@ -55,13 +55,15 @@ export function createLocalTerminalSession(bridge: LocalBridge, profile: LocalPr
       refit();
       term.onData(data => {if (state.running) void bridge.writeLocalTerminal(key, data).catch(fail);});
       term.onResize(size => {if (state.running) void bridge.resizeLocalTerminal(key, size.cols, size.rows).catch(fail);});
+      activeRemote = true;
       await bridge.startLocalTerminal({id: key, profile: profile.id, elevated, cols: term.cols, rows: term.rows});
-      if (disposed) {await bridge.closeLocalTerminal(key); return;}
+      if (disposed) {await close(); return;}
       refit(); term.focus();
-    } catch {state.pending = false; state.failed = true; changed();}
+    } catch {activeRemote = false; state.pending = false; state.failed = true; changed();}
   }
   async function close() {
-    if (!started) return;
+    if (!activeRemote) return;
+    activeRemote = false;
     try {await bridge.closeLocalTerminal(key);}
     catch (error) {if (!String(error).includes('LOCAL_TERMINAL_NOT_FOUND')) throw error;}
   }

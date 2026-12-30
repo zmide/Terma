@@ -16,11 +16,9 @@ const directory = path.join(root, "data");
 const file = path.join(directory, "security.json");
 const storagePermissionSource = fs.readFileSync(path.join(__dirname, "..", "src", "storage-permissions.ts"), "utf8");
 
-assert.ok(
-  storagePermissionSource.indexOf('const grant = run(["/grant:r"')
-    < storagePermissionSource.indexOf('const inheritance = run(["/inheritance:r"]'),
-  "Windows storage hardening must establish explicit private access before removing inherited ACLs"
-);
+assert.match(storagePermissionSource, /SetAccessRuleProtection\(\$true,\$false\)/, "Windows storage hardening must protect the DACL and drop inherited rules atomically");
+assert.match(storagePermissionSource, /Set-Acl -LiteralPath \$target -AclObject \$acl/, "Windows storage hardening must commit ACLs through native .NET Set-Acl");
+assert.match(storagePermissionSource, /verifyHardenedWindowsSddl\(/, "Windows storage hardening must verify the committed SDDL principals");
 assert.equal(
   windowsUserSidFromOutput(Buffer.concat([
     Buffer.from([0xd6, 0xd0, 0xce, 0xc4, 0x5c]),
@@ -31,7 +29,7 @@ assert.equal(
 );
 assert.doesNotMatch(storagePermissionSource, /spawnSync\("whoami"[^\n]+encoding:\s*"utf8"/);
 assert.match(storagePermissionSource, /WindowsIdentity\]\:\:GetCurrent\(\)\.User\.Value/);
-assert.match(storagePermissionSource, /icacls\.exe.*\/save/);
+assert.doesNotMatch(storagePermissionSource, /icacls\.exe/, "Windows storage hardening must not depend on icacls.exe");
 assert.deepEqual(
   windowsAclSidsFromSddl("D:(A;;FA;;;S-1-5-21-111-222-333-1001)(A;;FA;;;SY)(A;;FA;;;BA)(A;;R;;;WD)"),
   ["S-1-5-21-111-222-333-1001", "S-1-5-18", "S-1-5-32-544", "S-1-1-0"],
@@ -46,10 +44,16 @@ function powershell(command) {
       windowsHide:true
     });
     const output = String(result.stdout || "").trim();
-    if (result.status === 0 && output) return output;
-    failures.push(String(result.error?.message || result.stderr || `${executable} returned no ACL data`).trim());
+    if (result.status === 0) return output;
+    failures.push(String(result.error?.message || result.stderr || `${executable} failed`).trim());
   }
   throw new Error(failures.filter(Boolean).join("\n") || "PowerShell ACL check failed");
+}
+
+function grantWindowsRead(target, sid, directory = false) {
+  const escaped = String(target).replaceAll("'", "''");
+  const inheritance = directory ? "ContainerInherit,ObjectInherit" : "None";
+  powershell(`$acl=Get-Acl -LiteralPath '${escaped}'; $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule([System.Security.Principal.SecurityIdentifier]'${sid}','Read','${inheritance}','None','Allow'))); Set-Acl -LiteralPath '${escaped}' -AclObject $acl`);
 }
 
 function windowsAclSids(target) {
@@ -67,8 +71,8 @@ try {
   fs.mkdirSync(directory, {recursive:true});
   fs.writeFileSync(file, "{}\n", "utf8");
   if (process.platform === "win32") {
-    assert.equal(spawnSync("icacls", [directory, "/grant", "*S-1-1-0:(OI)(CI)R"], {windowsHide:true}).status, 0);
-    assert.equal(spawnSync("icacls", [file, "/grant", "*S-1-1-0:R"], {windowsHide:true}).status, 0);
+    grantWindowsRead(directory, "S-1-1-0", true);
+    grantWindowsRead(file, "S-1-1-0", false);
   }
   ensurePrivateDirectory(directory);
   ensurePrivateFile(file);
@@ -80,6 +84,11 @@ try {
     assert.equal(fileSids.some(sid => broad.has(String(sid).toUpperCase())), false);
     assert.ok(directorySids.includes("S-1-5-18") && directorySids.includes("S-1-5-32-544"));
     assert.ok(fileSids.includes("S-1-5-18") && fileSids.includes("S-1-5-32-544"));
+    // 权限在同进程内被外部放宽后，force: true 必须绕过缓存重新收紧 ACL。
+    grantWindowsRead(file, "S-1-5-32-545", false);
+    assert.ok(windowsAclSids(file).includes("S-1-5-32-545"));
+    ensurePrivateFile(file, { required: true, force: true });
+    assert.equal(windowsAclSids(file).some(sid => broad.has(String(sid).toUpperCase())), false);
   } else {
     assert.equal(fs.statSync(directory).mode & 0o777, 0o700);
     assert.equal(fs.statSync(file).mode & 0o777, 0o600);

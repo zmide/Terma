@@ -119,7 +119,9 @@ export function connectionViewHost(): ConnectionViewPort {
     get pendingGroup() { return applicationState.pendingGroup; }, set pendingGroup(value) { applicationState.pendingGroup = value; },
     groupNames: (extra, kind) => connectionsServices.termaConnectionList!.groupNames(extra, kind),
     localizedIdentityFileLabel,
-    refreshIcons, setWorkspace,
+    refreshIcons,
+    switchNewConnectionType: (form, target) => connectionsServices.termaConnectionFormWorkspace?.switchFromSsh(form, target) ?? false,
+    setWorkspace,
     loadStartupSummary, startupSummaryStatus: box => startupSummaries.get(box),
     syncOperationPaneState: workspaceShell.syncOperationPane,
   };

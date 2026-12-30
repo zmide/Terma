@@ -301,6 +301,17 @@
     "select_ssh": "请选择 SSH 连接"
   },
   "form": {
+    "add_ssh_title": "添加 SSH 连接",
+    "ssh_subtitle": "支持终端、SFTP 文件管理、端口转发与 X11 图形转发。",
+    "type_switcher_label": "连接类型",
+    "type_switcher_hint": "点击直接切换协议，已填写的名称、主机与分组会自动保留",
+    "type_desc_ssh": "终端 · SFTP",
+    "type_desc_rdp": "Win 桌面",
+    "type_desc_vnc": "图形桌面",
+    "type_desc_xdmcp": "X11 桌面",
+    "type_desc_ftp": "文件传输",
+    "type_desc_telnet": "明文终端",
+    "type_desc_serial": "串口设备",
     "check_connection": "请检查连接信息",
     "detecting_environment": "正在连接并检测远端平台、默认 Shell 和可用程序...",
     "detection_complete": "检测完成：{{platform}}，默认 Shell 为 {{shell}}，可快速选择 {{count}} 个启动配置。",

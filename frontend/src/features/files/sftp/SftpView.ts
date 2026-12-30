@@ -3,7 +3,7 @@ import { Fragment, h, render, type VNodeChild } from 'vue';
 import { TermaButton } from '@/shared/ui/TermaButton';
 import { settingsIcon } from '@/features/settings/settings-icon';
 import { createSftpInlineRenameController, type InlineRenameController } from './SftpInlineRename';
-import type { SftpScrollState } from './directory-state';
+import { directoryPath, type SftpScrollState } from './directory-state';
 import { sftpFilePresentation } from './file-kind';
 import { sftpSelection, type SftpSelectionEvent } from './selection';
 import { fitSftpRowActions } from './row-actions';
@@ -45,7 +45,8 @@ export interface SftpOptions {
 type ViewState = { pathEditing: boolean; pathDraft: string; searchOpen: boolean; searchDraft: string; searchBusy: boolean };
 type Entry = {
   shell: HTMLElement; hosts: Map<string, HTMLElement>; options: SftpOptions; rename: InlineRenameController; ui: ViewState;
-  window: ReturnType<typeof createFileListWindow<SftpEntry>>; selected: Map<string, SftpEntry>; selectionIdentity: string; listIdentity?: string;
+  window: ReturnType<typeof createFileListWindow<SftpEntry>>; selected: Map<string, SftpEntry>; selectedPages: Map<string, number>;
+  selectionIdentity: string; listIdentity?: string; windowIdentity: string;
   frame: number; observer: ResizeObserver; requestedPage: number; blockedPage: number; listState?: {kind: string; detail?: string};
 };
 const views = new Map<string, Entry>();
@@ -180,21 +181,49 @@ function paint(entry: Entry, part: SftpPart, state?: { kind: string; detail?: st
     if (status === 'loading' || status === 'error') {
       content = h('div', { class: `ui-state ${status}`, role: status === 'error' ? 'alert' : 'status' }, [h('span', { class: 'ui-state-icon', 'aria-hidden': 'true' }), h('strong', null, t(status === 'error' ? 'auto.directory_load_failed' : 'auto.loading_directory')), h('span', null, state?.detail || s.path), status === 'error' ? button('refresh-cw', t('common:actions.retry'), () => run('refresh'), {}, t('common:actions.retry')) : null]);
     } else {
-      const selectionIdentity = `${m.connectionId}\0${s.path}\0${s.query}\0${s.recursiveSearch}`;
-      if (entry.selectionIdentity !== selectionIdentity) {entry.selected.clear(); entry.selectionIdentity = selectionIdentity;}
+      const selectionIdentity = `${m.connectionId}\0${directoryPath(s.path)}\0${s.query}\0${s.recursiveSearch}`;
+      if (entry.selectionIdentity !== selectionIdentity) {
+        clearEntrySelection(entry);
+        entry.selectionIdentity = selectionIdentity;
+        if (s.selected || s.selectionAnchorPath) syncActiveState(entry, null, '');
+      }
       const listIdentity = `${selectionIdentity}\0${s.sort}\0${s.dir}`;
       if (entry.listIdentity !== listIdentity) {scrollTop = 0; entry.blockedPage = 0; entry.listIdentity = listIdentity;}
+      const windowIdentity = `${listIdentity}\0${s.listRevision || 0}`;
+      const windowReset = entry.windowIdentity !== windowIdentity;
+      entry.windowIdentity = windowIdentity;
       const rowHeight = Number.parseFloat(getComputedStyle(target).getPropertyValue('--file-row-height')) || 36;
-      entry.window.sync(`${listIdentity}\0${s.listRevision || 0}`, s.page, s.pageSize, s.total, s.entries);
+      entry.window.sync(windowIdentity, s.page, s.pageSize, s.total, s.entries);
       const window = entry.window.range(scrollTop, target.clientHeight || 400, rowHeight);
-      for (const file of entry.window.loaded()) {
-        const path = o.path(file.name);
-        if (entry.selected.has(path)) entry.selected.set(path, file);
+      const loaded = entry.window.loaded();
+      const loadedByPath = new Map(loaded.map(file => [o.path(file.name), file]));
+      const currentPage = Math.max(1, Math.trunc(s.page) || 1);
+      const currentPagePaths = new Set(s.entries.map(file => o.path(file.name)));
+      const completeList = s.total <= 0 || loadedByPath.size >= s.total;
+      for (const path of [...entry.selected.keys()]) {
+        const current = loadedByPath.get(path);
+        if (current) {
+          entry.selected.set(path, current);
+          if (currentPagePaths.has(path)) entry.selectedPages.set(path, currentPage);
+        } else if (completeList) {
+          entry.selected.delete(path);
+          entry.selectedPages.delete(path);
+        } else {
+          const recordedPage = entry.selectedPages.get(path);
+          if (recordedPage !== undefined && entry.window.hasPage(recordedPage)) {
+            entry.selected.delete(path);
+            entry.selectedPages.delete(path);
+          }
+        }
+      }
+      if (s.selected?.path && !entry.selected.has(s.selected.path)) {
+        const nextAnchor = s.selectionAnchorPath && entry.selected.has(s.selectionAnchorPath) ? s.selectionAnchorPath : '';
+        syncActiveState(entry, null, nextAnchor);
       }
       const previousSelection = m.selectedPaths;
       m.selectedPaths = selectedPaths(entry);
       if (previousSelection.length !== m.selectedPaths.length || previousSelection.some((path, index) => path !== m.selectedPaths[index])) paint(entry, 'selection');
-      const selected = new Set(m.selectedPaths), loaded = entry.window.loaded();
+      const selected = new Set(m.selectedPaths);
       const selectedLoaded = loaded.filter(file => selected.has(o.path(file.name))).length;
       const columnLabel = (key: string) => t(`auto.${({ name: 'name', size: 'size', mtime: 'modified', access: 'permissions_owner' } as Record<string, string>)[key]}`);
       const header = h('div', { class: 'sftp-head' }, [
@@ -244,7 +273,7 @@ function paint(entry: Entry, part: SftpPart, state?: { kind: string; detail?: st
           mtime: h('span', { class: 'sftp-time sftp-column-mtime' }, known && file.mtime ? o.time(file.mtime) : '--'),
           access: h('span', { class: 'sftp-access sftp-column-access', title: known ? t('auto.permission_detail', { mode: file.mode || t('auto.unknown'), owner: ownerDetail, group: groupDetail }) : t('auto.metadata_unavailable') }, [h('code', null, known ? file.mode || '---' : '--'), h('span', null, known ? owner : t('auto.path_index'))])
         };
-        return h('div', { key: path, class: ['sftp-row', s.selected?.path === path ? 'active' : '', selected.has(path) ? 'is-selected' : ''], draggable: !m.mobile,
+        return h('div', { key: path, class: ['sftp-row', s.selected?.path === path && selected.has(path) ? 'active' : '', selected.has(path) ? 'is-selected' : ''], draggable: !m.mobile,
           onClick: (event: MouseEvent) => selectEntry(entry, event, selection), onDblclick: (event: MouseEvent) => activateEntry(entry, event, selection), onContextmenu: (event: MouseEvent) => entryAction('entryMenu', event),
           onPointerdown: (event: PointerEvent) => entryAction('primeDrag', event), onDragstart: (event: DragEvent) => entryAction('drag', event), onDragend: (event: DragEvent) => run('dragEnd', event)
         }, [h('input', { class: 'sftp-check', type: 'checkbox', value: path, checked: selected.has(path), 'data-path-bytes': file.path_bytes_b64 || '', 'data-name': file.name, 'data-type': file.type, 'data-size': Math.max(0, file.size || 0), 'data-mtime': Math.max(0, file.mtime || 0), 'data-metadata-known': known ? '1' : '0', 'data-mode': file.mode || '', 'data-owner': file.owner || '', 'data-group': file.group || '', 'aria-label': t('auto.select_item', { name: file.name }), onClick: (event: MouseEvent) => { event.stopPropagation(); selectEntry(entry, event, selection, true); } }),
@@ -385,15 +414,35 @@ function selectedEntries(entry: Entry) {
   }));
 }
 
+function clearEntrySelection(entry: Entry) {
+  entry.selected.clear();
+  entry.selectedPages.clear();
+}
+
+function syncActiveState(entry: Entry, nextSelected: SftpState['selected'], nextAnchor: string, force = false) {
+  const state = entry.options.model.state;
+  const currentSelectedPath = state.selected?.path || '';
+  const nextSelectedPath = nextSelected?.path || '';
+  const currentAnchor = state.selectionAnchorPath || '';
+  if (!force && currentSelectedPath === nextSelectedPath && currentAnchor === nextAnchor) return;
+  state.selected = nextSelected ? { ...nextSelected } : null;
+  state.selectionAnchorPath = nextAnchor;
+  entry.options.run('selectionState', nextSelected ? { ...nextSelected } : null, nextAnchor);
+}
+
 function syncSelection(entry: Entry) {
   const inputs = checkedInputs(entry);
   entry.options.model.selectedPaths = selectedPaths(entry);
   inputs.forEach(input => {input.checked = entry.selected.has(input.value);});
   const list = entry.hosts.get('list');
   const chosen = new Set(entry.options.model.selectedPaths);
+  const activePath = entry.options.model.state.selected?.path || '';
   list?.querySelectorAll<HTMLElement>('.sftp-row').forEach(row => {
     const input = row.querySelector<HTMLInputElement>('.sftp-check');
-    row.classList.toggle('is-selected', Boolean(input && chosen.has(input.value)));
+    const value = input?.value || '';
+    const isSelected = Boolean(value && chosen.has(value));
+    row.classList.toggle('is-selected', isSelected);
+    row.classList.toggle('active', Boolean(isSelected && activePath === value));
   });
   const selectAll = list?.querySelector<HTMLInputElement>('#sftpSelectAll');
   if (selectAll) {
@@ -409,16 +458,33 @@ type SelectableEntry = {path: string; name: string; type: string};
 
 function setAllSelected(entry: Entry, checked: boolean) {
   if (entry.options.isCurrent?.() === false) return [];
-  for (const file of entry.window.loaded()) {
-    const path = entry.options.path(file.name);
-    if (checked) entry.selected.set(path, file); else entry.selected.delete(path);
+  const state = entry.options.model.state;
+  const loaded = entry.window.loaded();
+  const currentPage = Math.max(1, Math.trunc(state.page) || 1);
+  const currentPagePaths = new Set(state.entries.map(file => entry.options.path(file.name)));
+  if (!checked && loaded.length >= state.total) {
+    clearEntrySelection(entry);
+  } else {
+    for (const file of loaded) {
+      const path = entry.options.path(file.name);
+      if (checked) {
+        entry.selected.set(path, file);
+        if (currentPagePaths.has(path)) entry.selectedPages.set(path, currentPage);
+      } else {
+        entry.selected.delete(path);
+        entry.selectedPages.delete(path);
+      }
+    }
   }
+  if (state.selected?.path && !entry.selected.has(state.selected.path)) syncActiveState(entry, null, '');
   return syncSelection(entry);
 }
 
 function selectEntry(entry: Entry, event: SftpSelectionEvent, file: SelectableEntry, checkbox = false) {
   if (entry.options.isCurrent?.() === false) return [];
   const model = entry.options.model, inputs = checkedInputs(entry);
+  const currentPage = Math.max(1, Math.trunc(model.state.page) || 1);
+  const currentPagePaths = new Set(model.state.entries.map(item => entry.options.path(item.name)));
   const available = new Map(entry.window.loaded().map(item => [entry.options.path(item.name), item]));
   for (const [path, item] of entry.selected) if (!available.has(path)) available.set(path, item);
   if (checkbox) {
@@ -427,15 +493,25 @@ function selectEntry(entry: Entry, event: SftpSelectionEvent, file: SelectableEn
   }
   const selection = sftpSelection([...available.keys()], selectedPaths(entry), model.state.selectionAnchorPath || '', file.path, event, checkbox);
   entry.selected.clear();
-  for (const path of selection.paths) {const item = available.get(path); if (item) entry.selected.set(path, item);}
-  model.state.selected = {id: model.connectionId, ...file};
-  model.state.selectionAnchorPath = selection.anchor;
+  for (const path of selection.paths) {
+    const item = available.get(path);
+    if (item) {
+      entry.selected.set(path, item);
+      if (currentPagePaths.has(path)) entry.selectedPages.set(path, currentPage);
+    }
+  }
+  for (const path of [...entry.selectedPages.keys()]) {
+    if (!entry.selected.has(path)) entry.selectedPages.delete(path);
+  }
   const paths = new Set(selection.paths);
+  const nextActive = paths.has(file.path) ? {id: model.connectionId, ...file} : null;
+  model.state.selected = nextActive;
+  model.state.selectionAnchorPath = selection.anchor;
   inputs.forEach(input => {
     input.checked = paths.has(input.value);
-    input.closest('.sftp-row')?.classList.toggle('active', input.value === file.path);
+    input.closest('.sftp-row')?.classList.toggle('active', Boolean(nextActive && input.value === nextActive.path));
   });
-  entry.options.run('selectionState', {...model.state.selected}, selection.anchor);
+  entry.options.run('selectionState', nextActive ? {...nextActive} : null, selection.anchor);
   return syncSelection(entry);
 }
 
@@ -476,7 +552,8 @@ export function installSftpViews() {
         if (target) hosts.set(part, target);
       }
       const entry: Entry = { shell, hosts, options, rename: null as unknown as InlineRenameController,
-        window: createFileListWindow<SftpEntry>(), selected: new Map(), selectionIdentity: '', frame: 0,
+        window: createFileListWindow<SftpEntry>(), selected: new Map(), selectedPages: new Map(),
+        selectionIdentity: '', windowIdentity: '', frame: 0,
         observer: new ResizeObserver(() => scheduleList(entry)), requestedPage: 0, blockedPage: 0,
         ui: {pathEditing:false, pathDraft:options.model.state.path, searchOpen:false, searchDraft:options.model.state.query, searchBusy:false} };
       entry.rename = createSftpInlineRenameController({
@@ -519,10 +596,22 @@ export function installSftpViews() {
     restore(key, state) {
       const entry = mountedEntry(key), list = entry?.hosts.get('list');
       if (!entry || !list || !state) return false;
-      const files = new Map(entry.window.loaded().map(file => [entry.options.path(file.name), file]));
-      for (const [path, file] of entry.selected) if (!files.has(path)) files.set(path, file);
+      const loaded = entry.window.loaded();
+      const files = new Map(loaded.map(file => [entry.options.path(file.name), file]));
+      if (files.size < entry.options.model.state.total) {
+        for (const [path, file] of entry.selected) if (!files.has(path)) files.set(path, file);
+      }
       entry.selected.clear();
       for (const path of state.selectedPaths || []) {const file = files.get(path); if (file) entry.selected.set(path, file);}
+      for (const path of [...entry.selectedPages.keys()]) {
+        if (!entry.selected.has(path)) entry.selectedPages.delete(path);
+      }
+      const nextActivePath = state.activePath && entry.selected.has(state.activePath) ? state.activePath : '';
+      const activeFile = nextActivePath ? entry.selected.get(nextActivePath) : undefined;
+      const nextSelected = activeFile ? { id: entry.options.model.connectionId, path: nextActivePath, name: activeFile.name, type: activeFile.type } : null;
+      const nextAnchor = entry.options.model.state.selectionAnchorPath && entry.selected.has(entry.options.model.state.selectionAnchorPath)
+        ? entry.options.model.state.selectionAnchorPath : '';
+      syncActiveState(entry, nextSelected, nextAnchor);
       entry.options.model.selectedPaths = selectedPaths(entry);
       paint(entry, 'selection');
       paint(entry, 'list');
@@ -556,7 +645,8 @@ export function installSftpViews() {
     clearSelection(key) {
       const entry = mountedEntry(key);
       if (!entry) return false;
-      entry.selected.clear();
+      clearEntrySelection(entry);
+      syncActiveState(entry, null, '');
       syncSelection(entry);
       return true;
     },

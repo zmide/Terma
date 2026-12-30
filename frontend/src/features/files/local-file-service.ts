@@ -37,6 +37,7 @@ export class LocalFileService {
   private timers = new Map<string, ReturnType<typeof setTimeout>>();
   private windows = new Map<string, ReturnType<typeof createFileListWindow<LocalEntry>>>();
   private selections = new Map<string, Map<string, LocalEntry>>();
+  private selectedPages = new Map<string, Map<string, number>>();
   constructor(readonly states: Map<string, LocalFileState>, private ports: LocalFilePorts) {}
   state(key: string): LocalFileState {
     let state = this.states.get(key);
@@ -110,14 +111,50 @@ export class LocalFileService {
       if (checked ?? !state.selected.has(path)) state.selected.add(path); else state.selected.delete(path);
       state.anchorPath = path;
     } else { state.selected.clear(); state.selected.add(path); state.anchorPath = path; }
-    state.activePath = state.selected.has(path) ? path : ''; this.selected(key); this.ports.changed(key, state);
+    state.activePath = state.selected.has(path) ? path : '';
+    let pageMap = this.selectedPages.get(key);
+    if (!pageMap) { pageMap = new Map(); this.selectedPages.set(key, pageMap); }
+    for (const p of [...pageMap.keys()]) if (!state.selected.has(p)) pageMap.delete(p);
+    const currentPagePaths = new Set(state.entries.map(item => item.path));
+    for (const p of state.selected) {
+      if (currentPagePaths.has(p) || !pageMap.has(p)) pageMap.set(p, state.page);
+    }
+    this.selected(key); this.ports.changed(key, state);
+  }
+  private pruneSelection(key: string, validPaths: Set<string>) {
+    const state = this.state(key);
+    const pageMap = this.selectedPages.get(key);
+    for (const path of [...state.selected]) if (!validPaths.has(path)) { state.selected.delete(path); pageMap?.delete(path); }
+    const records = this.selections.get(key);
+    if (records) {
+      for (const path of [...records.keys()]) if (!state.selected.has(path)) records.delete(path);
+    }
+    if (state.activePath && !state.selected.has(state.activePath)) state.activePath = '';
+    if (state.anchorPath && !validPaths.has(state.anchorPath)) state.anchorPath = '';
   }
   selectAll(key: string, checked: boolean) {
     const state = this.state(key);
-    for (const item of this.listed(key)) if (item.type !== 'drive') { if (checked) state.selected.add(item.path); else state.selected.delete(item.path); }
-    state.anchorPath = this.listed(key).find(item => item.type !== 'drive')?.path || ''; this.selected(key); this.ports.changed(key, state);
+    const loaded = this.listed(key);
+    let pageMap = this.selectedPages.get(key);
+    if (!checked && loaded.length >= state.total) {
+      state.selected.clear();
+      this.selections.delete(key);
+      this.selectedPages.delete(key);
+    } else {
+      if (checked && !pageMap) { pageMap = new Map(); this.selectedPages.set(key, pageMap); }
+      const currentPagePaths = new Set(state.entries.map(item => item.path));
+      for (const item of loaded) if (item.type !== 'drive') {
+        if (checked) {
+          state.selected.add(item.path);
+          if (currentPagePaths.has(item.path) || !pageMap!.has(item.path)) pageMap!.set(item.path, state.page);
+        }
+        else { state.selected.delete(item.path); pageMap?.delete(item.path); }
+      }
+    }
+    if (state.activePath && !state.selected.has(state.activePath)) state.activePath = '';
+    state.anchorPath = loaded.find(item => item.type !== 'drive')?.path || ''; this.selected(key); this.ports.changed(key, state);
   }
-  clear(key: string) { const state = this.state(key); state.selected.clear(); state.activePath = ''; this.ports.changed(key, state); }
+  clear(key: string) { const state = this.state(key); state.selected.clear(); this.selections.delete(key); this.selectedPages.delete(key); state.activePath = ''; state.anchorPath = ''; this.ports.changed(key, state); }
   reload(key: string, options: LoadOptions = {}) {
     const state = this.states.get(key);
     return this.load(key, state?.fileSource ? { path: options.path ?? state.path, location: 'directory' } : { ...options, refresh: true });
@@ -157,7 +194,32 @@ export class LocalFileService {
         page: source ? (options.page || (same ? state.page : 1)) : Math.max(1, integer(data.page, 1)), pageSize: source ? state.pageSize : Math.max(25, integer(data.page_size, 50, 200)),
         total: integer(data.total, data.entries.length), totalPages: Math.max(1, integer(data.total_pages, 1)), loaded: true });
       state.listRevision = (state.listRevision || 0) + (options.continuous ? 0 : 1);
-      if (!same) { state.selected.clear(); this.selections.delete(key); state.activePath = ''; state.scrollTop = 0; }
+      if (!same) { state.selected.clear(); this.selections.delete(key); this.selectedPages.delete(key); state.activePath = ''; state.anchorPath = ''; state.scrollTop = 0; }
+      else if (!options.continuous) {
+        const query = source ? state.query.toLocaleLowerCase() : '';
+        const validPaths = new Set(state.entries
+          .filter(item => item.type !== 'drive' && (!query || item.name.toLocaleLowerCase().includes(query)))
+          .map(item => item.path));
+        if (source || state.total <= state.entries.length) {
+          this.pruneSelection(key, validPaths);
+        } else {
+          const pageMap = this.selectedPages.get(key);
+          const records = this.selections.get(key);
+          for (const path of [...state.selected]) {
+            if (validPaths.has(path)) {
+              if (pageMap) pageMap.set(path, state.page);
+              continue;
+            }
+            if (pageMap?.get(path) === state.page) {
+              state.selected.delete(path);
+              pageMap.delete(path);
+              records?.delete(path);
+            }
+          }
+          if (state.activePath && !state.selected.has(state.activePath)) state.activePath = '';
+          if (state.anchorPath && !validPaths.has(state.anchorPath) && pageMap?.get(state.anchorPath) === state.page) state.anchorPath = '';
+        }
+      }
       if (!options.historyNavigation) this.remember(state);
       this.ports.committed(key, state);
     } catch (error) {
@@ -178,7 +240,14 @@ export class LocalFileService {
     if(typeof value!=='string'||value.includes('\0'))return false;
     const state = this.state(key), source=state.fileSource, path=state.path, location=state.location; state.query = value; state.page = 1; clearTimeout(this.timers.get(key));
     this.loads.get(key)?.abort();this.loads.delete(key);state.loading=state.webLoading=false;
-    if (state.fileSource) this.ports.changed(key, state);
+    if (state.fileSource) {
+      const query = value.toLocaleLowerCase();
+      const validPaths = new Set(state.entries
+        .filter(item => item.type !== 'drive' && (!query || item.name.toLocaleLowerCase().includes(query)))
+        .map(item => item.path));
+      this.pruneSelection(key, validPaths);
+      this.ports.changed(key, state);
+    }
     else this.timers.set(key, setTimeout(() => { if (this.states.get(key) === state && state.fileSource===source && state.path===path && state.location===location && state.query===value) void this.load(key, { page: 1 }); }, 180));
     return true;
   }
@@ -197,5 +266,5 @@ export class LocalFileService {
     await this.load(key, {page: value, continuous: true});
     return this.states.get(key) === state && state.page === value && !state.error;
   }
-  dispose(key: string) { this.loads.get(key)?.abort(); this.loads.delete(key); clearTimeout(this.timers.get(key)); this.timers.delete(key); this.windows.delete(key); this.selections.delete(key); this.states.delete(key); }
+  dispose(key: string) { this.loads.get(key)?.abort(); this.loads.delete(key); clearTimeout(this.timers.get(key)); this.timers.delete(key); this.windows.delete(key); this.selections.delete(key); this.selectedPages.delete(key); this.states.delete(key); }
 }

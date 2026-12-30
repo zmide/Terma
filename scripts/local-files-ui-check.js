@@ -497,6 +497,74 @@ async function main() {
   assert.equal(selectionBar.hidden, true);
   assert.deepEqual(checks.map(input => input.checked), [false, false, false]);
 
+  // 连续滚动加载下一页时应保留离屏选中；同目录刷新（删除/重命名后）必须裁剪已消失项及 activePath
+  runtime.page = 1;
+  runtime.pageSize = 50;
+  runtime.total = 100;
+  runtime.totalPages = 2;
+  const pageOneEntries = runtime.entries.slice(0, 3);
+  const pageTwoEntry = {path:"C:\\work\\page2.txt", name:"page2.txt", type:"file", size:4, mtime:0};
+  sandbox.api = async url => {
+    const query = new URL(url, "http://localhost").searchParams;
+    const reqPage = Number(query.get("page") || 1);
+    return {
+      kind:"directory",
+      path:runtime.path,
+      display_path:runtime.path,
+      parent:"C:\\",
+      parent_kind:"directory",
+      entries:reqPage === 2 ? [pageTwoEntry] : pageOneEntries,
+      page:reqPage,
+      page_size:50,
+      total:100,
+      total_pages:2
+    };
+  };
+  await sandbox.window.termaLocalFileRuntime.files.load("local-main", {path:runtime.path, page:1, refresh:true});
+  model.selectLocalFileEntry({shiftKey:false, ctrlKey:false, metaKey:false}, pageOneEntries[0].path, "local-main");
+  model.selectLocalFileEntry({shiftKey:false, ctrlKey:true, metaKey:false}, pageOneEntries[1].path, "local-main");
+  await sandbox.window.termaLocalFileRuntime.files.load("local-main", {path:runtime.path, page:2, continuous:true});
+  assert.deepEqual([...runtime.selected], [pageOneEntries[0].path, pageOneEntries[1].path], "连续滚动加载下一页时必须保留离屏选中");
+  model.selectLocalFileEntry({shiftKey:false, ctrlKey:true, metaKey:false}, pageTwoEntry.path, "local-main");
+  assert.deepEqual([...runtime.selected], [pageOneEntries[0].path, pageOneEntries[1].path, pageTwoEntry.path], "跨页多选必须同时保留第 1 页和第 2 页选中");
+  await sandbox.window.termaLocalFileRuntime.files.load("local-main", {path:runtime.path, page:2, refresh:true});
+  assert.deepEqual([...runtime.selected], [pageOneEntries[0].path, pageOneEntries[1].path, pageTwoEntry.path], "原生多页刷新第 2 页不得误删第 1 页有效选中");
+  const pageTwoOnlyMissing = async url => {
+    const reqPage = Number(new URL(url, "http://localhost").searchParams.get("page") || 1);
+    return {
+      kind:"directory",
+      path:runtime.path,
+      display_path:runtime.path,
+      parent:"C:\\",
+      parent_kind:"directory",
+      entries:reqPage === 2 ? [] : pageOneEntries,
+      page:reqPage,
+      page_size:50,
+      total:100,
+      total_pages:2
+    };
+  };
+  sandbox.api = pageTwoOnlyMissing;
+  await sandbox.window.termaLocalFileRuntime.files.load("local-main", {path:runtime.path, page:2, refresh:true});
+  assert.deepEqual([...runtime.selected], [pageOneEntries[0].path, pageOneEntries[1].path], "原生多页刷新第 2 页时仅裁剪第 2 页已消失项，保留第 1 页选中");
+  sandbox.api = async () => ({
+    kind:"directory",
+    path:runtime.path,
+    display_path:runtime.path,
+    parent:"C:\\",
+    parent_kind:"directory",
+    entries:[pageOneEntries[2]],
+    page:1,
+    page_size:50,
+    total:1,
+    total_pages:1
+  });
+  await sandbox.window.termaLocalFileRuntime.files.load("local-main", {path:runtime.path, page:1, refresh:true});
+  assert.equal(runtime.selected.size, 0, "同目录刷新后必须清除已消失的选中项");
+  assert.equal(sandbox.window.termaLocalFileRuntime.files.selected("local-main").length, 0, "同目录刷新后已选条目快照不得残留");
+  assert.equal(runtime.activePath, "", "同目录刷新后已消失的活动行必须清空");
+  assert.equal(selectionBar.hidden, true, "失效多选被裁剪后批量操作栏必须隐藏");
+
   for(const action of ['selection-open','selection-upload','selection-copy','selection-rename','selection-delete','selection-chmod'])assert(localViewSource.includes(action));
   assert.match(localViewSource, /entry-drag-start[\s\S]*entry-drag-end/);
   assert.match(fileActionsSource, /'entry-drag-start': startDrag/);

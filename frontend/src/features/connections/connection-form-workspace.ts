@@ -1,4 +1,5 @@
 import {connectionsServices} from '@/features/connections/installed-services';
+import {remoteServices} from '@/features/remote/installed-services';
 import {tr} from '@/shared/i18n/workspace-bootstrap';
 import {requireConfigEncryptionUnlocked} from '@/features/settings/encryption-guard';
 import {refreshIcons} from '@/shared/ui/icon-service';
@@ -7,8 +8,9 @@ import {notify} from '@/features/efficiency/notification-actions';
 import {localizedTermaUiPhrase} from '@/shared/i18n/ui-phrase';
 import {$} from '@/shared/workspace-dom';
 import {applicationState} from '@/shared/application-state';
-import { setWorkspace } from '@/features/workspace/workspace-dock-runtime';
+import { replaceWorkspaceTabInPlace, setWorkspace } from '@/features/workspace/workspace-dock-runtime';
 import {fillRemoteManagementDraft, fillSavedConnection, resetConnectionFormFields, updateConnectionAuthFields, type RemoteManagementSshDraft} from './connection-form-service';
+import {applySshCreateDraft, captureSshCreateDraft, switchConnectionCreateType, type ConnectionCreateDraft} from './connection-create-switcher';
 import {fillStartup} from './connection-terminal-service';
 import {openAdvancedOptions, renderExtraArgsDiagnostics, updateAdvancedStatus} from './connection-validation-view';
 import {loadConnectionKeys} from './connection-key-options';
@@ -120,20 +122,72 @@ function bindForm(form: HTMLFormElement) {
   });
 }
 
-export function openNewConnectionForm(groupName = '') {
+export type NewConnectionFormOptions = boolean | {
+  updateTab?: boolean;
+  replaceTabKey?: string;
+  draft?: Partial<ConnectionCreateDraft>;
+};
+
+export function openNewConnectionForm(groupName = '', options?: NewConnectionFormOptions) {
   if (!requireConfigEncryptionUnlocked(tr('connections:list.new_connection_context'))) return false;
+  const updateTab = typeof options === 'boolean' ? options : options?.updateTab !== false;
+  const replaceTabKey = typeof options === 'object' ? options?.replaceTabKey : undefined;
+  const draft = typeof options === 'object' ? options?.draft : undefined;
   applicationState.selectedId = null;
   connectionsServices.termaConnectionViews?.syncSelectedConnectionRow(null);
   const form = mountForm();
   if (!form) return false;
   const group = groupName || applicationState.pendingGroup;
-  setWorkspace(tr('connections:list.add_ssh'), group
+  const title = tr('connections:list.add_ssh');
+  const subtitle = group
     ? tr('connections:list.group_subtitle', {name: connectionGroupDisplayName(group)})
-    : tr('connections:list.new_connection'), 'edit');
+    : tr('connections:list.new_connection');
+  if (updateTab && replaceTabKey) {
+    replaceWorkspaceTabInPlace(replaceTabKey, {
+      key: 'edit', title, subtitle, viewName: 'edit', closable: true, meta: { kind: 'edit', id: 0 }
+    });
+  } else {
+    setWorkspace(title, subtitle, 'edit', 'edit', updateTab, true, { kind: 'edit', id: 0 });
+  }
   resetForm(form, group);
+  if (draft) applySshCreateDraft(form, draft);
   loadFormKeys(form);
   bindForm(form);
   return true;
+}
+
+export function switchNewConnectionTypeFromSsh(form: HTMLFormElement, target: string) {
+  if (target === 'ssh') return false;
+  const fromTabKey = String(applicationState.activeTabKey || 'edit');
+  return switchConnectionCreateType(
+    target,
+    () => captureSshCreateDraft(form, applicationState.pendingGroup || DEFAULT_CONNECTION_GROUP),
+    {
+      isUnlocked: () => requireConfigEncryptionUnlocked(tr('remote:auto.add_connection')),
+      isBusy: () => form.dataset.saving === '1',
+      toSsh: () => {},
+      toRemote: (protocol, captured) => {
+        remoteServices.termaRemoteProfiles?.editor.create(protocol, captured.group_name, true, {
+          replaceTabKey: fromTabKey,
+          draft: captured
+        });
+      }
+    }
+  );
+}
+
+export function ensureNewConnectionFormTab() {
+  const existing = $('view-edit')?.querySelector<HTMLFormElement>('#connectionForm');
+  if (existing && !existing.querySelector<HTMLInputElement>('#conn_id')?.value) {
+    const rawGroup = existing.querySelector<HTMLSelectElement>('#conn_group')?.value || '';
+    const group = rawGroup && rawGroup !== '__new_group__' ? rawGroup : '';
+    const subtitle = group
+      ? tr('connections:list.group_subtitle', {name: connectionGroupDisplayName(group)})
+      : tr('connections:list.new_connection');
+    setWorkspace(tr('connections:list.add_ssh'), subtitle, 'edit', 'edit', false);
+    return true;
+  }
+  return openNewConnectionForm('', false);
 }
 
 export function openSavedConnectionForm(id?: number, updateTab = true) {
@@ -165,9 +219,9 @@ const advanced = {render: renderExtraArgsDiagnostics, update: updateAdvancedStat
 
 
 export function installConnectionFormWorkspace() {
-  connectionsServices.termaConnectionFormWorkspace = {create: openNewConnectionForm, edit: openSavedConnectionForm, reset: resetForm, refreshGroupSelection, updateAuth: updateConnectionAuthFields, advanced};
+  connectionsServices.termaConnectionFormWorkspace = {create: openNewConnectionForm, edit: openSavedConnectionForm, reset: resetForm, refreshGroupSelection, updateAuth: updateConnectionAuthFields, switchFromSsh: switchNewConnectionTypeFromSsh, advanced};
 }
 
 export interface InstalledFeaturesConnectionsConnectionFormWorkspaceServices {
-  termaConnectionFormWorkspace: {create: typeof openNewConnectionForm; edit: typeof openSavedConnectionForm; reset: typeof resetForm; refreshGroupSelection: typeof refreshGroupSelection; updateAuth: typeof updateConnectionAuthFields; advanced: typeof advanced};
+  termaConnectionFormWorkspace: {create: typeof openNewConnectionForm; edit: typeof openSavedConnectionForm; reset: typeof resetForm; refreshGroupSelection: typeof refreshGroupSelection; updateAuth: typeof updateConnectionAuthFields; switchFromSsh: typeof switchNewConnectionTypeFromSsh; advanced: typeof advanced};
 }

@@ -573,8 +573,44 @@ async function runConnectionsUiScenario(browser) {
       await execute(`$('remote_protocol').value='rdp';$('remote_protocol').dispatchEvent(new Event('change',{bubbles:true}));await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));`);
       assert.deepEqual(await execute(`[$('remote_name').value,$('remote_host').value,$('remote_protocol').value,$('remote_port').value]`),['draft survives protocol changes','preserved.example.test','rdp','3389'],prefix+' return to protocol retains draft and sets default port');
       await check(prefix+'-remote-protocol-switch','#view-edit');
+      // Tile UI 连接类型快速切换器：SSH <-> RDP <-> Serial <-> SSH 原位切换与安全边界
+      await execute(`window.termaConnectionFormWorkspace.create();`);
+      await delay(60);
+      await click('.connection-type-switcher [data-connection-type="rdp"]');
+      await delay(60);
+      assert.equal(await execute(`document.documentElement.lang!=='en-US'||!/[\u3400-\u9fff]/.test(document.querySelector('#workspaceSubtitle')?.textContent||'')`),true,prefix+' default group subtitle stays localized after switching from SSH to RDP');
+      await execute(`if(activeTabKey==='remote-new-rdp')closeTabsByKey(['remote-new-rdp']);`);
+      await delay(60);
+      await execute(`window.termaConnectionFormWorkspace.create('Fixture group');`);
+      await delay(80);
+      assert.equal(await execute(`document.querySelectorAll('.connection-type-switcher [data-connection-type]').length===7&&!document.querySelector('select#remote_protocol')`),true,prefix+' SSH creation shows 7 Tile UI connection type tiles without dropdown');
+      await execute(`$('conn_name').value='Switch draft';$('conn_host').value='switch.example.test';$('conn_user').value='alice';$('conn_tags').value='ops';$('conn_password').value='ssh-secret';`);
+      await check(prefix+'-create-switcher-ssh','#view-edit');
+      const tabsBeforeSwitch=await execute(`tabs.filter(t=>t.key==='edit'||String(t.key).startsWith('remote-new-')).length`);
+      await click('.connection-type-switcher [data-connection-type="rdp"]');
+      await delay(90);
+      assert.deepEqual(await execute(`[activeTabKey,tabs.filter(t=>t.key==='edit'||String(t.key).startsWith('remote-new-')).length,$('remote_name')?.value,$('remote_host')?.value,$('remote_username')?.value,$('remote_tags')?.value,$('remote_port')?.value,$('remote_password')?.value,Boolean(document.querySelector('select#remote_protocol'))]`),['remote-new-rdp',tabsBeforeSwitch,'Switch draft','switch.example.test','alice','ops','3389','',false],prefix+' clicking RDP tile replaces creation tab in place, keeps safe draft and clears password');
+      await check(prefix+'-create-switcher-rdp','#view-edit');
+      await execute(`$('remote_password').value='rdp-secret';$('remote_password').dispatchEvent(new Event('input',{bubbles:true}));`);
+      await click('.connection-type-switcher [data-connection-type="serial"]');
+      await delay(90);
+      assert.deepEqual(await execute(`[activeTabKey,$('remote_protocol')?.value,$('remoteNetworkFields')?.hidden,$('remote_password')?.value]`),['remote-new-serial','serial',true,''],prefix+' clicking Serial tile switches in place, hides network fields and clears password');
+      await click('.connection-type-switcher [data-connection-type="ssh"]');
+      await delay(90);
+      assert.deepEqual(await execute(`[activeTabKey,tabs.filter(t=>t.key==='edit'||String(t.key).startsWith('remote-new-')).length<=${tabsBeforeSwitch},$('conn_name')?.value,$('conn_host')?.value,$('conn_user')?.value,$('conn_tags')?.value,$('conn_port')?.value,$('conn_password')?.value,$('conn_key_passphrase')?.value]`),['edit',true,'Switch draft','switch.example.test','alice','ops','22','',''],prefix+' clicking SSH tile returns in place with safe draft and empty secrets');
+      // 编辑已有 SSH 不显示切换器；编辑已有远程连接仅显示 6 种非 SSH 协议
+      await execute(`window.termaConnectionFormWorkspace.edit(9701);`);
+      await delay(60);
+      assert.equal(await execute(`!document.querySelector('#view-edit .connection-type-switcher')`),true,prefix+' editing saved SSH hides connection type switcher');
+      // Android 发行策略下隐藏切换器并拒绝非 SSH 切换
+      const prevDistribution=await execute(`document.documentElement.dataset.termaDistribution||''`);
+      await execute(`document.documentElement.dataset.termaDistribution='android';window.termaConnectionFormWorkspace.create('Fixture group');`);
+      await delay(60);
+      assert.equal(await execute(`!document.querySelector('#view-edit .connection-type-switcher')&&window.termaConnectionFormWorkspace.switchFromSsh($('connectionForm'),'rdp')===false`),true,prefix+' Android distribution hides switcher and rejects non-SSH switch');
+      await execute(`if(${JSON.stringify(prevDistribution)})document.documentElement.dataset.termaDistribution=${JSON.stringify(prevDistribution)};else delete document.documentElement.dataset.termaDistribution;`);
       await execute(`setWorkspace('Saved RDP fixture · Edit','Fixture group','edit','remote-edit-9809',true,true,{kind:'remote-edit',id:9809,protocol:'rdp'});window.termaRemoteProfiles.editor.render({id:9809,protocol:'rdp',name:'Saved RDP fixture',group_name:'Fixture group',host:'rdp.example.test',port:3389,username:'review-user',has_password:true,options:{display_mode:'dynamic',allow_password_transfer:true}})`);
       assert.equal(await execute(`(()=>{const tab=tabs.find(value=>value.key===activeTabKey);const node=[...document.querySelectorAll('.tab[data-tab-key],.mobile-workspace-tab-main[data-tab-key]')].find(value=>value.dataset.tabKey===activeTabKey);const title=node?.querySelector('.tab-title,.mobile-workspace-tab-title');return tab?.kind==='remote-edit'&&Number(tab.id)===9809&&tab.protocol==='rdp'&&title?.textContent.trim()==='Saved RDP fixture · '+tr('common:actions.edit');})()`),true,prefix+' saved remote edit screenshot uses the active RDP tab');
+      assert.equal(await execute(`document.querySelectorAll('.connection-type-switcher [data-connection-type]').length===6&&!document.querySelector('.connection-type-switcher [data-connection-type="ssh"]')&&!document.querySelector('select#remote_protocol')`),true,prefix+' editing saved remote profile shows 6 non-SSH tiles without dropdown');
       await check(prefix+'-remote-edit-password','#view-edit');
       await execute(`await window.termaSftpWorkflow.automation.manager();window.termaSftpWorkflow.automation.edit()`);await check(prefix+'-web-sync-form','#modal');
       assert.equal(await execute(`$('sftpAutomationLocal').value`),'C:/fixture/host',prefix+' uses Terma host directory');

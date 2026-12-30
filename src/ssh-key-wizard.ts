@@ -96,7 +96,7 @@ function generateSshKey(data: any = {}, userKeysEnabled = false) {
   try {
     fs.writeFileSync(target, keys.private, {encoding:"utf8", mode:0o600, flag:"wx"});
     fs.writeFileSync(publicPath, `${String(keys.public).trim()}\n`, {encoding:"utf8", mode:0o644, flag:"wx"});
-    securePrivateKeyPermissions(target);
+    securePrivateKeyPermissions(target, { force:true });
     try { fs.chmodSync(publicPath, 0o644); } catch {}
     return {ok:true, scope, key_type:options.keyType, key_bits:options.bits, private_path:target, public_path:publicPath, public_key:String(keys.public).trim(), has_passphrase:Boolean(passphrase)};
   } catch (error) {
@@ -187,7 +187,7 @@ function importManagedKey(filename, data, scope = "project", userKeysEnabled = f
   const target = uniqueKeyPath(name, scope, userKeysEnabled, "key");
   try {
     fs.writeFileSync(target, data, {mode:0o600, flag:"wx"});
-    securePrivateKeyPermissions(target);
+    securePrivateKeyPermissions(target, { force:true });
     const parsed = parsedPublicKey(target);
     const publicSsh = parsed?.getPublicSSH?.();
     if (publicSsh) {

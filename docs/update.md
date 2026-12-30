@@ -2,9 +2,9 @@
 
 ## Next release draft / 下一版草稿
 
-[English](#v1-8-8-english) · [简体中文](#v1-8-8-zh)
+[English](#v1-8-9-english) · [简体中文](#v1-8-9-zh)
 
-<a id="v1-8-8-english"></a>
+<a id="v1-8-9-english"></a>
 ### English
 
 > Release notes are being prepared.
@@ -13,7 +13,7 @@
 
 - No release notes are available yet.
 
-<a id="v1-8-8-zh"></a>
+<a id="v1-8-9-zh"></a>
 ### 简体中文
 
 > 发布说明正在整理。
@@ -21,6 +21,50 @@
 #### 其他变化
 
 - 暂无发布说明。
+
+## v1.8.8
+
+[English](#v1-8-8-english) · [简体中文](#v1-8-8-zh)
+
+<a id="v1-8-8-english"></a>
+### English
+
+> You can now switch directly between SSH, RDP, VNC, XDMCP, FTP, Telnet, and Serial on the connection creation page without leaving the form. SFTP and local file lists now clear stale selection counts and row highlights properly, and Windows private key and data directory permission setup and repair are now more reliable.
+
+#### Important fixes
+
+- Deleting, renaming, moving, or refreshing items in SFTP or local file lists no longer leaves removed items in the selected count or keeps the selection bar open. Unchecking a row or clearing selection also removes its highlight.
+- Fixed SSH private key and data directory permission setup and repair failing on some Windows systems, including after saving or restoring security settings, host trust records, or databases.
+
+#### Important additions
+
+- The connection creation page now provides a flat connection type switcher across SSH, RDP, VNC, XDMCP, FTP, Telnet, and Serial instead of a protocol dropdown. Switching types updates the creation tab in place and keeps non-sensitive fields (name, host, group, username, and tags) while clearing passwords and key passphrases. Non-SSH types remain hidden on Android.
+
+#### Changes in this release
+
+- Release v1.8.8: add quick connection type switching and fix SFTP selection and Windows permissions ([#99](https://github.com/zmide/Terma/pull/99), @JunXiaoRuo).
+
+**Full Changelog**: [v1.8.7...v1.8.8](https://github.com/zmide/Terma/compare/v1.8.7...v1.8.8)
+
+<a id="v1-8-8-zh"></a>
+### 简体中文
+
+> 连接创建界面现在支持在 SSH、RDP、VNC、XDMCP、FTP、Telnet 与串口之间直接快速切换，无需离开表单重新选择。SFTP 和本地文件列表现会正确清理失效选中计数与行高亮，Windows 下的私钥和数据目录权限设置与修复也更加可靠。
+
+#### 重要修复
+
+- 修复 SFTP 和本地文件列表在删除、重命名、移动或刷新后仍残留已消失项目的选中计数、导致批量操作栏无法关闭的问题；取消勾选或清空选择时也会同步清除行高亮。
+- 修复部分 Windows 环境下 SSH 私钥与数据目录权限设置和修复失败的问题，并在保存或恢复安全设置、主机信任记录与数据库后重新加固权限。
+
+#### 重要新增
+
+- 连接创建界面新增扁平化连接类型切换栏（不再使用协议下拉框），支持在 SSH、RDP、VNC、XDMCP、FTP、Telnet 与串口之间原位切换页签，并保留名称、主机、分组、用户名与标签等非敏感字段，同时主动清空密码与私钥口令；Android 端继续按平台策略隐藏其他连接类型。
+
+#### 本次变更
+
+- 发布 v1.8.8：新增连接创建类型快速切换并修复 SFTP 选中与 Windows 权限（[#99](https://github.com/zmide/Terma/pull/99)，@JunXiaoRuo）。
+
+**完整变更**：[v1.8.7...v1.8.8](https://github.com/zmide/Terma/compare/v1.8.7...v1.8.8)
 
 ## v1.8.7
 

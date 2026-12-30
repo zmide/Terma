@@ -1,9 +1,12 @@
 import { defineComponent, h, onMounted, onBeforeUnmount, ref, watch, type PropType } from 'vue';
 import {createProfileEditorService, type ProfileEditorPort, type SaveAction} from '../remote/profile-service';
-import {profileOptions, type ProfileDraft, type RemoteProfile} from '../remote/profile-model';
+import {isRemoteProtocol, profileOptions, type ProfileDraft, type RemoteProfile, type RemoteProtocol} from '../remote/profile-model';
+import {otherConnectionsEnabled} from '@/shared/browser-ui';
 import { TermaButton } from '@/shared/ui/TermaButton';
 import { SettingsPasswordField } from '../settings/SettingsPasswordField';
 import { connectionIcon } from './connection-mount';
+import { ConnectionTypeSwitcher, type ConnectionCreateType } from './ConnectionTypeSwitcher';
+import { captureRemoteCreateDraft, type ConnectionCreateDraft } from './connection-create-switcher';
 
 const resolutions = [
   [1024,768,'XGA · 4:3'], [1280,720,'HD · 720p'], [1280,800,'WXGA · 16:10'],
@@ -48,6 +51,8 @@ export const RemoteProfileForm = defineComponent({
 
     onTest:{type:Function,required:true},
     onClose:{type:Function,required:true},
+    onProtocolChange:{type:Function as PropType<(protocol:RemoteProtocol)=>void>,default:undefined},
+    onSwitchToSsh:{type:Function as PropType<(draft:ConnectionCreateDraft)=>void>,default:undefined},
     defaultGroup:{type:String,required:true}
   },
   setup(props) {
@@ -84,7 +89,8 @@ export const RemoteProfileForm = defineComponent({
       } as ProfileDraft;
     };
     const draft=ref(makeDraft(props.profile));
-    const input=(id:string,value:unknown,attrs:Record<string,any>={})=>h('input',{...attrs,id,value:draft.value[id]??String(value??''),onInput:(event:Event)=>{draft.value[id]=(event.target as HTMLInputElement).value;(attrs as any).onInput?.(event);}});
+    let ftpDefaultUsername = !props.profile.username && initialProtocol() === 'ftp';
+    const input=(id:string,value:unknown,attrs:Record<string,any>={})=>h('input',{...attrs,id,value:draft.value[id]??String(value??''),onInput:(event:Event)=>{draft.value[id]=(event.target as HTMLInputElement).value;if(id==='remote_username')ftpDefaultUsername=false;(attrs as any).onInput?.(event);}});
     const select=(id:string,value:unknown,choices:Array<[string,string]>,attrs:Record<string,any>={})=>h('select',{id,value:draft.value[id]??String(value??''),...Object.fromEntries(Object.entries(attrs).filter(([key])=>key!=='onChange')),onChange:(event:Event)=>{const previous=draft.value[id];draft.value[id]=(event.target as HTMLSelectElement).value;(attrs as any).onChange?.(event,previous);}},choices.map(([choice,label])=>h('option',{value:choice},label)));
     const check=(id:string,label:string,checked:unknown,attrs:Record<string,any>={})=>{
       const {disabled,hidden,...labelAttrs}=attrs;
@@ -125,6 +131,7 @@ export const RemoteProfileForm = defineComponent({
     });
     watch(() => props.profile, () => {
       draft.value=makeDraft(props.profile);
+      ftpDefaultUsername = !props.profile.username && initialProtocol() === 'ftp';
       protocol.value = initialProtocol();
       rdpMode.value = rdpModeFor(props.profile.options);
       xdmcpMode.value = xdmcpModeFor(props.profile.options);
@@ -135,7 +142,45 @@ export const RemoteProfileForm = defineComponent({
     });
 
     const protocolTitle = (value: string) => props.scope.remoteProtocolLabel(value);
-    const allProtocols = () => Object.entries(props.scope.REMOTE_PROTOCOL_META).map(([value]: [string, any]) => [value, protocolTitle(value)] as [string,string]);
+    const applyRemoteProtocol = (next: RemoteProtocol) => {
+      if (next === protocol.value) return;
+      draft.value.remote_password = '';
+      draft.value.remote_clear_password = false;
+      const passwordInput = formElement?.querySelector<HTMLInputElement>('#remote_password');
+      if (passwordInput) passwordInput.value = '';
+      const prevProtocol = protocol.value;
+      draft.value.remote_protocol = next;
+      protocol.value = next;
+      if (next !== 'serial') draft.value.remote_port = String(props.scope.REMOTE_PROTOCOL_META[next]?.port || '');
+      if (prevProtocol === 'ftp' && next !== 'ftp' && ftpDefaultUsername && draft.value.remote_username === 'anonymous') {
+        draft.value.remote_username = '';
+        ftpDefaultUsername = false;
+      }
+      if (next === 'ftp' && !draft.value.remote_username) {
+        draft.value.remote_username = 'anonymous';
+        ftpDefaultUsername = true;
+      }
+      rdpMode.value = next === 'rdp' && initialProtocol() === 'rdp' ? rdpModeFor(props.profile.options) : 'dynamic';
+      xdmcpMode.value = next === 'xdmcp' && initialProtocol() === 'xdmcp' ? xdmcpModeFor(props.profile.options) : 'resizable';
+      rdpPreset.value = presetFor(next === 'rdp' && initialProtocol() === 'rdp' ? props.profile.options : {});
+      xdmcpPreset.value = presetFor(next === 'xdmcp' && initialProtocol() === 'xdmcp' ? props.profile.options : {});
+      if (next === 'vnc') {
+        quality.value = Number(initialProtocol() === 'vnc' ? props.profile.options?.quality ?? 8 : 8);
+        qualityPreset.value = quality.value === 6 ? 'smooth' : quality.value === 8 ? 'balanced' : 'custom';
+      }
+      if (next === 'serial') void service.scan({ notifyEmpty: !android });
+      if (!props.profile.id) props.onProtocolChange?.(next);
+    };
+    const handleSelectProtocol = (next: ConnectionCreateType) => {
+      if (service.state.saving) return;
+      if (next === 'ssh') {
+        if (props.profile.id || !otherConnectionsEnabled() || !props.servicePort.unlocked(props.scope.tr('connections:list.new_connection_context'))) return;
+        const captured = captureRemoteCreateDraft(draft.value, protocol.value, props.defaultGroup, formElement, { clearFtpDefaultUsername: ftpDefaultUsername });
+        props.onSwitchToSsh?.(captured);
+        return;
+      }
+      if (isRemoteProtocol(next)) applyRemoteProtocol(next);
+    };
     const connectionChoices = (selected: unknown) => [
       ['0', tr('match_same_host', {defaultValue:'自动匹配同主机'})],
       ...props.scope.connections.map((connection: any) => [String(connection.id), `${connection.name} · ${connection.ssh_user}@${connection.ssh_host}:${connection.ssh_port || 22}`] as [string,string])
@@ -322,26 +367,28 @@ export const RemoteProfileForm = defineComponent({
       const groups=props.scope.groupNames(selectedGroup,'remote');
       const groupLabel=(name:string)=>name===props.defaultGroup?tr('default_group',{defaultValue:'默认分组'}):name;
       const passwordHint=profile.has_password?tr('keep_password',{defaultValue:'留空表示保持已保存密码'}):tr('optional',{defaultValue:'可选'});
-      return h('div',{class:'panel remote-profile-editor'},[
+      return h('div',{class:'panel remote-profile-editor connection-editor-panel'},[
+        h('div',{class:'workspace-head'},[
+          h('div',null,[h('h2',null,defaultValue),h('div',{class:'subtitle'},tr('form_hint',{defaultValue:'协议配置只显示实际需要的字段。'}))]),
+          h('span',{class:`protocol-badge protocol-${activeProtocol}`},[connectionIcon(protocolInfo.icon),' ',title])
+        ]),
+        h(ConnectionTypeSwitcher,{
+          modelValue:activeProtocol as ConnectionCreateType,
+          language:props.language,
+          includeSsh:!profile.id && otherConnectionsEnabled(),
+          disabled:service.state.saving,
+          tr:props.scope.tr,
+          protocolLabel:protocolTitle,
+          onSelect:handleSelectProtocol
+        }),
         h('form',{id:'remoteProfileForm',ref:(element:unknown)=>{formElement=element as HTMLFormElement|null;if(element){const form=element as HTMLFormElement & {remoteOptions?:typeof formOptions;remoteScan?:typeof scanSerialPorts};form.remoteOptions=formOptions;form.remoteScan=scanSerialPorts;}},'aria-busy':service.state.saving,onSubmit:save},[
           input('remote_id',Number(profile.id||0)||'',{type:'hidden'}),
           input('remote_source_ssh_connection_id',Number(profile.options?.source_ssh_connection_id||0),{type:'hidden'}),
-          h('div',{class:'workspace-head'},[
-            h('div',null,[h('h2',null,defaultValue),h('div',{class:'subtitle'},tr('form_hint',{defaultValue:'协议配置只显示实际需要的字段。'}))]),
-            h('span',{class:`protocol-badge protocol-${activeProtocol}`},[connectionIcon(protocolInfo.icon),' ',title])
-          ]),
-          h('div',{class:'grid3'},[
-            field(tr('protocol',{defaultValue:'协议'}),select('remote_protocol',activeProtocol,allProtocols(),{onChange:(event:Event)=>{
-              const next=(event.target as HTMLSelectElement).value;protocol.value=next;
-              if(next!=='serial')draft.value.remote_port=String(props.scope.REMOTE_PROTOCOL_META[next]?.port||'');
-              if(next==='ftp'&&!draft.value.remote_username)draft.value.remote_username='anonymous';
-              rdpMode.value=next==='rdp'&&initialProtocol()==='rdp'?rdpModeFor(profile.options):'dynamic';
-              xdmcpMode.value=next==='xdmcp'&&initialProtocol()==='xdmcp'?xdmcpModeFor(profile.options):'resizable';
-              rdpPreset.value=presetFor(next==='rdp'&&initialProtocol()==='rdp'?profile.options:{});
-              xdmcpPreset.value=presetFor(next==='xdmcp'&&initialProtocol()==='xdmcp'?profile.options:{});
-              if(next==='vnc') {quality.value=Number(initialProtocol()==='vnc'?profile.options?.quality??8:8);qualityPreset.value=quality.value===6?'smooth':quality.value===8?'balanced':'custom';}
-              if(next==='serial')void service.scan({notifyEmpty:!android});
-            }}),'remote_protocol'),
+          h('input',{id:'remote_protocol',type:'hidden',value:activeProtocol,onChange:(event:Event)=>{
+            const next=(event.target as HTMLInputElement).value;
+            if(isRemoteProtocol(next))applyRemoteProtocol(next);
+          }}),
+          h('div',{class:'grid'},[
             field(tr('name',{defaultValue:'名称'}),input('remote_name',profile.name||'',{required:true,placeholder:tr('protocol_connection',{protocol:title,defaultValue:`${title} 连接`})}),'remote_name'),
             field(tr('group',{defaultValue:'分组'}),select('remote_group',selectedGroup,[...groups.map((name:string)=>[name,groupLabel(name)] as [string,string]),['__new_group__',tr('new_group',{defaultValue:'新增分组...'})]],{onChange:changeGroup}),'remote_group')
           ]),

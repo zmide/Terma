@@ -20,7 +20,7 @@ import {applicationState} from '@/shared/application-state';
 import {openTerminal} from '@/features/terminal/terminal-page';
 import {repairSshCredentials} from '@/features/connections/ssh-credential-runtime';
 import {quickConnectionRequestHeaders} from '@/features/terminal/terminal-quick-registry';
-import { closeTabsByKey, setWorkspaceTabConnectionStatus, setWorkspace } from '@/features/workspace/workspace-dock-runtime';
+import { closeTabsByKey, replaceWorkspaceTabInPlace, setWorkspaceTabConnectionStatus, setWorkspace } from '@/features/workspace/workspace-dock-runtime';
 import { workspaceAllTabs, workspaceDockState, workspaceFindPane, workspaceFindPaneForTab, workspaceTabByKey } from '@/features/workspace/workspace-dock-state';
 import { workspaceElementForTab, runInWorkspacePane } from '@/features/workspace/workspace-pane-scope';
 import { workspaceShell } from '@/features/workspace/workspace-shell-controller';
@@ -182,6 +182,19 @@ export const remoteProfileEditorHost: RemoteProfileEditorHost & {closeModal(): v
   select: selectProfile,
   workspace: (item, update) => setWorkspace(item.title, item.subtitle, 'edit', item.key, update, true,
     {kind: 'remote-edit', id: item.id, protocol: item.protocol}),
+  replaceTab: (fromKey, item) => {
+    replaceWorkspaceTabInPlace(fromKey, {
+      key: item.key, title: item.title, subtitle: item.subtitle, viewName: 'edit', closable: true,
+      meta: {kind: 'remote-edit', id: item.id, protocol: item.protocol}
+    });
+  },
+  switchToSsh: (draft, fromTabKey) => {
+    connectionsServices.termaConnectionFormWorkspace?.create(draft.group_name, {
+      updateTab: true,
+      replaceTabKey: fromTabKey,
+      draft
+    });
+  },
   activeTab: () => tab(applicationState.activeTabKey), owns: owner => applicationState.tabs.some(item => item === owner), close: key => closeTabsByKey([key], key),
   groupDialog: apply => connectionsServices.termaConnectionViews?.openGroupModal(apply),
   rememberGroup: name => {applicationState.remoteGroupOpen.add(name); saveRemoteGroupState();},

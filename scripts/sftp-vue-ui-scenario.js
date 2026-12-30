@@ -356,6 +356,62 @@ async function runSftpVueUiScenario(browser, options = {}) {
   await check('moving a Vue SFTP mount removes its old empty shell', `!window.__sftpVueFixture.root.querySelector('.sftp-shell')&&window.__sftpVueFixture.otherRoot.querySelectorAll(':scope > .sftp-shell').length===1`);
   await execute(`const f=window.__sftpVueFixture;window.termaSftpViews.mount(f.root,f.options);window.termaSftpViews.refresh(f.key,f.options,'list');`);
   await check('returning a Vue SFTP mount leaves a single populated shell', `window.__sftpVueFixture.root.querySelectorAll(':scope > .sftp-shell').length===1&&window.__sftpVueFixture.root.querySelectorAll('.sftp-row').length===4&&!window.__sftpVueFixture.otherRoot.querySelector('.sftp-shell')`);
+  await execute(`
+    const f=window.__sftpVueFixture,m=f.options.model,origEntries=m.state.entries.slice(),origTotal=m.state.total,origRev=m.state.listRevision||0;
+    window.termaSftpViews.clearSelection(f.key);
+    f.root.querySelectorAll('.sftp-check')[0].click();
+    f.root.querySelectorAll('.sftp-check')[1].click();
+    const captured=window.termaSftpViews.capture(f.key);
+    // 模拟删除前两项后的同目录刷新：递增 listRevision 并按 directory-loader 流程调用 restore(captured)
+    m.state.entries=origEntries.slice(2);
+    m.state.total=m.state.entries.length;
+    m.state.listRevision=origRev+1;
+    window.termaSftpViews.refresh(f.key,f.options,'list');
+    window.termaSftpViews.restore(f.key,captured);
+    f.__staleAfterRefresh={
+      count:window.termaSftpViews.selectedPaths(f.key).length,
+      barHidden:f.root.querySelector('#sftpSelectionBar')?.hidden===true,
+      checked:f.root.querySelectorAll('.sftp-check:checked').length,
+      active:f.root.querySelectorAll('.sftp-row.active').length
+    };
+    // 刷新后再单击剩余文件应为单选（1 项），不能残留之前的 2 项变成 3 项
+    f.root.querySelectorAll('.sftp-row .sftp-name')[0]?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+    f.__singleAfterRefresh={
+      count:window.termaSftpViews.selectedPaths(f.key).length,
+      barHidden:f.root.querySelector('#sftpSelectionBar')?.hidden===true
+    };
+    // 取消勾选单选行后必须同时清除 .is-selected 与 .active
+    f.root.querySelectorAll('.sftp-check')[0]?.click();
+    f.__afterUncheck={
+      count:window.termaSftpViews.selectedPaths(f.key).length,
+      selectedRows:f.root.querySelectorAll('.sftp-row.is-selected').length,
+      activeRows:f.root.querySelectorAll('.sftp-row.active').length
+    };
+    // 多选时取消勾选其中一行也不得保留该行的 .active 高亮，clearSelection 清空全部
+    f.root.querySelectorAll('.sftp-check')[0]?.click();
+    f.root.querySelectorAll('.sftp-check')[1]?.click();
+    f.root.querySelectorAll('.sftp-check')[1]?.click();
+    const row1=f.root.querySelectorAll('.sftp-row')[1];
+    f.__afterMultiUncheck={
+      count:window.termaSftpViews.selectedPaths(f.key).length,
+      row1Selected:row1?.classList.contains('is-selected')===true,
+      row1Active:row1?.classList.contains('active')===true
+    };
+    window.termaSftpViews.clearSelection(f.key);
+    f.__afterClear={
+      count:window.termaSftpViews.selectedPaths(f.key).length,
+      selectedRows:f.root.querySelectorAll('.sftp-row.is-selected').length,
+      activeRows:f.root.querySelectorAll('.sftp-row.active').length,
+      barHidden:f.root.querySelector('#sftpSelectionBar')?.hidden===true
+    };
+    m.state.entries=origEntries;m.state.total=origTotal;m.state.listRevision=origRev;
+    window.termaSftpViews.refresh(f.key,f.options,'list');
+  `);
+  await check('refresh after removal prunes stale selection even with restore()', `(()=>{const r=window.__sftpVueFixture.__staleAfterRefresh;return r.count===0&&r.barHidden&&r.checked===0&&r.active===0})()`);
+  await check('clicking remaining item after stale pruning selects a single item', `(()=>{const r=window.__sftpVueFixture.__singleAfterRefresh;return r.count===1&&r.barHidden})()`);
+  await check('unchecking a selected row clears both is-selected and active highlight', `(()=>{const r=window.__sftpVueFixture.__afterUncheck;return r.count===0&&r.selectedRows===0&&r.activeRows===0})()`);
+  await check('unchecking one item in multi-select removes its active highlight', `(()=>{const r=window.__sftpVueFixture.__afterMultiUncheck;return r.count===1&&!r.row1Selected&&!r.row1Active})()`);
+  await check('clearSelection removes all selection and active highlights', `(()=>{const r=window.__sftpVueFixture.__afterClear;return r.count===0&&r.selectedRows===0&&r.activeRows===0&&r.barHidden})()`);
   await execute(`window.__sftpVueFixture.otherRoot.remove();`);
   await execute(`window.termaWorkspaceToolbar.place=window.__sftpVueFixture.previousToolbarPlace;window.termaWorkspaceToolbar.sync=window.__sftpVueFixture.previousToolbarSync;window.termaSftpViews.release(window.__sftpVueFixture.key);document.querySelector('.sftp-vue-fixture').remove();document.body.classList.remove('sftp-vue-visual-test');document.querySelector('style[data-sftp-vue-fixture]')?.remove();delete window.__sftpVueFixture;`);
   await check('release unmounts Vue fixture', `!document.querySelector('.sftp-vue-fixture .sftp-shell')`);

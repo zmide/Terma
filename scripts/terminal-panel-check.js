@@ -153,8 +153,54 @@ assert.equal(window.range(25000*36,400,36).missingPage,500,"overscan requests th
 for(let page=495;page<=510;page++){window.sync("host/path",page,50,50000,fill(page));window.range(25000*36,400,36);}
 assert.ok(window.pageCount()<=5,"cache stays bounded when jumping through a large directory");
 window.sync("host/path",1000,50,50000,fill(1000));
+assert.equal(window.hasPage(1000),true,"active page is tracked in cache");
+assert.equal(window.hasPage(1),false,"evicted page is not reported as cached");
 const end = window.range(50000*36,400,36);
 assert.equal(end.items.at(-1).value.index,49999);assert.equal(end.bottom,0);
+window.sync("host/path",1,50,50,fill(1));
+assert.equal(window.hasPage(1),true,"current page remains after shrinking total");
+assert.equal(window.hasPage(1000),false,"pages beyond new total are pruned");
+window.sync("host/path",1,50,0,[]);
+assert.equal(window.pageCount(),0,"empty directory clears cached pages");
 window.sync("other-host/path",1,50,1,[{index:0}]);
 assert.equal(window.loaded().length,1,"changing ownership clears every cached page");
-console.log("Utility panel checks passed: contextual tools, nonmutating layout projection, dual docks, migration, stable identities and secret whitelist.");
+async function checkLocalTerminalCloseDeduplication() {
+  const closed = [];
+  let listener = null;
+  const fakeElement = () => ({ className: "", dataset: {}, checkVisibility: () => false, remove() {} });
+  const fakeTerm = { cols: 80, rows: 24, options: {}, loadAddon() {}, open() {}, write() {}, focus() {}, dispose() {}, onData() {}, onResize() {} };
+  const { createLocalTerminalSession } = loadFrontendService("frontend/src/features/terminal-panel/panel-terminal-session.ts", {
+    crypto: require("node:crypto"),
+    document: { createElement: fakeElement },
+    ResizeObserver: class { observe() {} disconnect() {} },
+    requestAnimationFrame: fn => fn(),
+    require: name => {
+      if (name === "../terminal/terminal-libraries") {
+        return { terminalLibraries: { ensure: async () => {}, terminal: () => fakeTerm, fit: () => ({ fit() {} }) } };
+      }
+      if (name === "../terminal/installed-services") return { terminalServices: {} };
+      throw new Error(`Unexpected dep: ${name}`);
+    }
+  });
+  const bridge = {
+    onLocalTerminal(cb) { listener = cb; return () => { listener = null; }; },
+    startLocalTerminal: async () => ({ ok: true }),
+    writeLocalTerminal: async () => ({ ok: true }),
+    resizeLocalTerminal: async () => ({ ok: true }),
+    closeLocalTerminal: async id => { closed.push(id); }
+  };
+  const running = createLocalTerminalSession(bridge, { id: "pwsh", label: "PS" }, false, () => {});
+  await running.start();
+  await running.dispose();
+  assert.equal(closed.length, 1, "active local terminal closes once on dispose");
+
+  const exited = createLocalTerminalSession(bridge, { id: "pwsh", label: "PS" }, false, () => {});
+  await exited.start();
+  listener({ id: exited.state.key, type: "exit" });
+  await exited.dispose();
+  assert.equal(closed.length, 1, "exited local terminal does not send a redundant close IPC");
+}
+checkLocalTerminalCloseDeduplication().then(
+  () => console.log("Utility panel checks passed: contextual tools, nonmutating layout projection, dual docks, migration, stable identities and secret whitelist."),
+  error => { console.error(error); process.exitCode = 1; }
+);
