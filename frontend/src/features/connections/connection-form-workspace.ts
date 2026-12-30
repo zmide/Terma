@@ -158,19 +158,22 @@ export function openNewConnectionForm(groupName = '', options?: NewConnectionFor
 
 export function switchNewConnectionTypeFromSsh(form: HTMLFormElement, target: string) {
   if (target === 'ssh') return false;
-  const draft = captureSshCreateDraft(form, applicationState.pendingGroup || DEFAULT_CONNECTION_GROUP);
   const fromTabKey = String(applicationState.activeTabKey || 'edit');
-  return switchConnectionCreateType(target, draft, {
-    isUnlocked: () => requireConfigEncryptionUnlocked(tr('remote:auto.add_connection')),
-    isBusy: () => form.dataset.saving === '1',
-    toSsh: () => {},
-    toRemote: (protocol, captured) => {
-      remoteServices.termaRemoteProfiles?.editor.create(protocol, captured.group_name, true, {
-        replaceTabKey: fromTabKey,
-        draft: captured
-      });
+  return switchConnectionCreateType(
+    target,
+    () => captureSshCreateDraft(form, applicationState.pendingGroup || DEFAULT_CONNECTION_GROUP),
+    {
+      isUnlocked: () => requireConfigEncryptionUnlocked(tr('remote:auto.add_connection')),
+      isBusy: () => form.dataset.saving === '1',
+      toSsh: () => {},
+      toRemote: (protocol, captured) => {
+        remoteServices.termaRemoteProfiles?.editor.create(protocol, captured.group_name, true, {
+          replaceTabKey: fromTabKey,
+          draft: captured
+        });
+      }
     }
-  });
+  );
 }
 
 export function ensureNewConnectionFormTab() {

@@ -78,10 +78,12 @@ export function captureRemoteCreateDraft(
   draft: ProfileDraft,
   currentProtocol: string,
   fallbackGroup = DEFAULT_CONNECTION_GROUP,
-  form?: HTMLFormElement | null
+  form?: HTMLFormElement | null,
+  options?: { clearFtpDefaultUsername?: boolean }
 ): ConnectionCreateDraft {
   const rawUsername = String(draft.remote_username ?? '');
-  const username = currentProtocol === 'ftp' && rawUsername === 'anonymous' ? '' : rawUsername;
+  const shouldClearFtpDefault = options?.clearFtpDefaultUsername ?? true;
+  const username = shouldClearFtpDefault && currentProtocol === 'ftp' && rawUsername === 'anonymous' ? '' : rawUsername;
   const captured: ConnectionCreateDraft = {
     name: String(draft.remote_name ?? ''),
     group_name: normalizeCreateGroup(draft.remote_group, fallbackGroup),
@@ -104,16 +106,17 @@ export interface SwitchConnectionCreateTypePort {
 
 export function switchConnectionCreateType(
   target: unknown,
-  draft: ConnectionCreateDraft,
+  draft: ConnectionCreateDraft | (() => ConnectionCreateDraft),
   port: SwitchConnectionCreateTypePort
 ): boolean {
   if (!canSwitchCreateType(target)) return false;
   if (port.isBusy() || !port.isUnlocked()) return false;
+  const resolvedDraft = typeof draft === 'function' ? draft() : draft;
   if (target === 'ssh') {
-    port.toSsh(draft);
+    port.toSsh(resolvedDraft);
     return true;
   }
   if (!otherConnectionsEnabled() || !isRemoteProtocol(target)) return false;
-  port.toRemote(target, draft);
+  port.toRemote(target, resolvedDraft);
   return true;
 }

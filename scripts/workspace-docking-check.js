@@ -122,7 +122,7 @@ function loadDockingModel() {
     runtimeSettings:{saved:{restore_workspace_tabs:true}},
     terminalSessions:new Map(),
     sftpDisconnectedTabs:new Set(),
-    window:{restoringTabs:false, addEventListener:noop, removeEventListener:noop, dispatchEvent:noop, termaSftpPage:{toolbar:noop}, termaWorkspaceViews:{tabs:(target, models) => {
+    window:{restoringTabs:false, addEventListener:noop, removeEventListener:noop, dispatchEvent:noop, termaSftpPage:{toolbar:noop}, termaWorkspaceShell:{setHeading:noop, showMobileWorkspace:noop}, termaWorkspaceViews:{createPane:()=>({dataset:{}, querySelector:()=>null, querySelectorAll:()=>[], classList:{add:noop, remove:noop, toggle:noop}}), presentation:{syncTitle:noop}, tabs:(target, models) => {
       for (const model of models) {
         const button = target?.buttons?.find(item => item.dataset.tabKey === model.key);
         if (!button) continue;
@@ -320,6 +320,8 @@ function loadDockingModel() {
       beginWorkspaceGroupDrag:(...args) => window.termaWorkspaceGroups.beginDrag(...args),
       dropWorkspaceGroup:(...args) => window.termaWorkspaceGroups.drop(...args),
       addTab,
+      replaceWorkspaceTabInPlace,
+      workspaceFindPaneForTab,
       setWorkspaceTabConnectionStatus,
       renderTabContent,
       syncWorkspaceTabActivation:globalThis.dockTabs.syncWorkspaceTabActivation,
@@ -1288,6 +1290,32 @@ function runWorkspaceDockingChecks({silent=false}={}) {
     assert.equal(api.workspaceVisiblePanes().map(item => item.id).join(","), "pane-41");
     sandbox.__mobile = false;
     assert.equal(api.workspaceVisiblePanes().length, 2);
+  });
+
+  check("replaceWorkspaceTabInPlace keeps source pane on cross-pane key collision", () => {
+    const left = pane("pane-left", ["remote-new-vnc"]);
+    const right = pane("pane-right", ["edit"]);
+    api.setTabs([
+      { key: "remote-new-vnc", title: "New VNC", subtitle: "", viewName: "edit", closable: true, kind: "remote-new", protocol: "vnc" },
+      { key: "edit", title: "Old SSH", subtitle: "", viewName: "edit", closable: true, kind: "edit", id: 0 }
+    ]);
+    api.setLayout(split("split-collision", "row", left, right));
+    api.setFocusedPane("pane-left");
+    sandbox.activeTabKey = "remote-new-vnc";
+    const resolved = api.replaceWorkspaceTabInPlace("remote-new-vnc", {
+      key: "edit",
+      title: "New SSH",
+      subtitle: "",
+      viewName: "edit",
+      closable: true,
+      meta: { kind: "edit", id: 0 }
+    });
+    assert.equal(resolved, "remote-new-vnc");
+    assert.equal(api.workspaceFindPaneForTab("remote-new-vnc").id, "pane-left");
+    assert.equal(api.workspaceFindPaneForTab("edit").id, "pane-right");
+    assert.equal(api.getFocusedPane(), "pane-left");
+    assert.equal(sandbox.activeTabKey, "remote-new-vnc");
+    assert.equal(api.getTabs().find(item => item.key === "remote-new-vnc").title, "New SSH");
   });
 
   const failures = checks.filter(item => !item.pass).map(item => `${item.name}: ${item.detail}`);

@@ -238,7 +238,7 @@ export const ToggleGroupItem = defineComponent({
 
 		const entry: ToggleGroupItemEntry = {
 			value: computed(() => props.value),
-			disabled: isDisabled,
+			disabled: computed(() => props.disabled),
 			el: itemRef,
 		};
 		contextRef.value.registerItem(entry);

@@ -170,11 +170,33 @@ assert.equal(calledRemote, 1);
 assert.equal(switcher.switchConnectionCreateType('ssh', capturedFromFtp, switchPort), true);
 assert.equal(calledSsh, 1);
 
-// 6. 锁定或忙碌时拒绝切换
+// 6. 锁定或忙碌时拒绝切换，且懒捕获回调不得提前执行或清空凭据
 android = false;
-assert.equal(switcher.switchConnectionCreateType('vnc', sshDraft, { ...switchPort, isUnlocked: () => false }), false);
-assert.equal(switcher.switchConnectionCreateType('vnc', sshDraft, { ...switchPort, isBusy: () => true }), false);
+let lazyCaptured = false;
+const guardedForm = makeFakeForm({ conn_name: 'Pending', conn_password: 'keep-me-secret' });
+const guardedDraft = () => {
+  lazyCaptured = true;
+  return switcher.captureSshCreateDraft(guardedForm, '默认分组');
+};
+assert.equal(switcher.switchConnectionCreateType('vnc', guardedDraft, { ...switchPort, isUnlocked: () => false }), false);
+assert.equal(switcher.switchConnectionCreateType('vnc', guardedDraft, { ...switchPort, isBusy: () => true }), false);
+assert.equal(lazyCaptured, false, 'guarded switch must not evaluate lazy capture');
+assert.equal(guardedForm.valueOf('conn_password'), 'keep-me-secret', 'guarded switch must not clear credentials');
 assert.equal(calledRemote, 1);
+
+// 6b. 显式输入的 anonymous 用户名在 clearFtpDefaultUsername=false 时保留
+const explicitAnonDraft = {
+  remote_name: 'Anon SSH',
+  remote_group: '默认分组',
+  remote_host: 'anon.example.test',
+  remote_username: 'anonymous',
+  remote_tags: '',
+  remote_password: 'secret',
+  remote_clear_password: false,
+};
+const preservedAnon = switcher.captureRemoteCreateDraft(explicitAnonDraft, 'ftp', '默认分组', null, { clearFtpDefaultUsername: false });
+assert.equal(preservedAnon.username, 'anonymous', 'explicit anonymous username must survive switching back');
+assert.equal(explicitAnonDraft.remote_password, '');
 
 // 7. Tile UI 组件与无下拉框约束
 for (const file of [

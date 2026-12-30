@@ -227,9 +227,10 @@ export function replaceWorkspaceTabInPlace(
   delete tabMeta.skipToolbarSync;
   const targetKey = String(next.key || fromKey);
   const existingTarget = targetKey !== fromKey ? applicationState.tabs.find(item => item.key === targetKey) : undefined;
+  const existingTargetPane = existingTarget ? workspaceFindPaneForTab(targetKey) : undefined;
   let activePane = sourcePane;
   let activeTab = sourceTab;
-  if (existingTarget && !sourceTab.pinned) {
+  if (existingTarget && !sourceTab.pinned && existingTargetPane === sourcePane) {
     applicationState.tabs = applicationState.tabs.filter(item => item !== sourceTab);
     sourcePane.tabs = sourcePane.tabs.filter(key => key !== fromKey);
     workspacePaneHistoryService().trim(sourcePane);

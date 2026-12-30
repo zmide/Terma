@@ -272,12 +272,13 @@ function projectManagedIdentity(file) {
   return samePath(path.dirname(path.resolve(String(file || ""))), SSH_DIR);
 }
 
-function securePrivateKeyPermissions(file) {
+function securePrivateKeyPermissions(file, options: { force?: boolean } = {}) {
   const allowed = assertAllowedIdentityPath(String(file || ""));
   file = allowed;
   if (!projectManagedIdentity(file)) return identityPermissionStatus(file);
-  ensurePrivateDirectory(SSH_DIR, { required:true, force:true });
-  ensurePrivateFile(file, { required:true, force:true });
+  const force = Boolean(options?.force);
+  ensurePrivateDirectory(SSH_DIR, { required:true, force });
+  ensurePrivateFile(file, { required:true, force });
   const status = identityPermissionStatus(file);
   if (!status.ok) {
     const error: any = new Error(`Terma 管理的 SSH 私钥权限不安全：${status.details || file}`);
@@ -351,7 +352,7 @@ function identityPermissionStatus(file) {
 function repairIdentityFile(file) {
   file = assertAllowedIdentityPath(String(file || ""));
   if (!file || !fs.existsSync(file)) throw new Error("私钥文件不存在");
-  if (projectManagedIdentity(file)) return securePrivateKeyPermissions(file);
+  if (projectManagedIdentity(file)) return securePrivateKeyPermissions(file, { force:true });
   ensurePrivateFile(file, { required:true, force:true });
   const status = identityPermissionStatus(file);
   if (!status.ok) throw new Error(`SSH 私钥权限修复后仍不安全：${status.details || file}`);
@@ -373,10 +374,9 @@ function listIdentityFiles() {
       const file = path.join(root, name);
       const resolved = allowedIdentityPath(file);
       if (!resolved) continue;
-      if (rootInfo.source === "project") securePrivateKeyPermissions(resolved);
       if (seen.has(resolved)) continue;
       seen.add(resolved);
-      const status = identityPermissionStatus(resolved);
+      const status = rootInfo.source === "project" ? securePrivateKeyPermissions(resolved) : identityPermissionStatus(resolved);
       result.push({
         label: `${name} - ${rootInfo.source_label}`,
         name,
@@ -418,7 +418,7 @@ function saveUploadedKey(filename, data) {
   fs.writeFileSync(target, data, { mode: 0o600, flag: "wx" });
   try {
     target = assertAllowedIdentityPath(target);
-    securePrivateKeyPermissions(target);
+    securePrivateKeyPermissions(target, { force:true });
     return { label: path.basename(target), path: target, directory: SSH_DIR };
   } catch (error) {
     try { fs.rmSync(target, { force: true }); } catch {}

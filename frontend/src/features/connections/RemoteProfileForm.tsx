@@ -89,7 +89,8 @@ export const RemoteProfileForm = defineComponent({
       } as ProfileDraft;
     };
     const draft=ref(makeDraft(props.profile));
-    const input=(id:string,value:unknown,attrs:Record<string,any>={})=>h('input',{...attrs,id,value:draft.value[id]??String(value??''),onInput:(event:Event)=>{draft.value[id]=(event.target as HTMLInputElement).value;(attrs as any).onInput?.(event);}});
+    let ftpDefaultUsername = !props.profile.username && initialProtocol() === 'ftp';
+    const input=(id:string,value:unknown,attrs:Record<string,any>={})=>h('input',{...attrs,id,value:draft.value[id]??String(value??''),onInput:(event:Event)=>{draft.value[id]=(event.target as HTMLInputElement).value;if(id==='remote_username')ftpDefaultUsername=false;(attrs as any).onInput?.(event);}});
     const select=(id:string,value:unknown,choices:Array<[string,string]>,attrs:Record<string,any>={})=>h('select',{id,value:draft.value[id]??String(value??''),...Object.fromEntries(Object.entries(attrs).filter(([key])=>key!=='onChange')),onChange:(event:Event)=>{const previous=draft.value[id];draft.value[id]=(event.target as HTMLSelectElement).value;(attrs as any).onChange?.(event,previous);}},choices.map(([choice,label])=>h('option',{value:choice},label)));
     const check=(id:string,label:string,checked:unknown,attrs:Record<string,any>={})=>{
       const {disabled,hidden,...labelAttrs}=attrs;
@@ -130,6 +131,7 @@ export const RemoteProfileForm = defineComponent({
     });
     watch(() => props.profile, () => {
       draft.value=makeDraft(props.profile);
+      ftpDefaultUsername = !props.profile.username && initialProtocol() === 'ftp';
       protocol.value = initialProtocol();
       rdpMode.value = rdpModeFor(props.profile.options);
       xdmcpMode.value = xdmcpModeFor(props.profile.options);
@@ -146,10 +148,18 @@ export const RemoteProfileForm = defineComponent({
       draft.value.remote_clear_password = false;
       const passwordInput = formElement?.querySelector<HTMLInputElement>('#remote_password');
       if (passwordInput) passwordInput.value = '';
+      const prevProtocol = protocol.value;
       draft.value.remote_protocol = next;
       protocol.value = next;
       if (next !== 'serial') draft.value.remote_port = String(props.scope.REMOTE_PROTOCOL_META[next]?.port || '');
-      if (next === 'ftp' && !draft.value.remote_username) draft.value.remote_username = 'anonymous';
+      if (prevProtocol === 'ftp' && next !== 'ftp' && ftpDefaultUsername && draft.value.remote_username === 'anonymous') {
+        draft.value.remote_username = '';
+        ftpDefaultUsername = false;
+      }
+      if (next === 'ftp' && !draft.value.remote_username) {
+        draft.value.remote_username = 'anonymous';
+        ftpDefaultUsername = true;
+      }
       rdpMode.value = next === 'rdp' && initialProtocol() === 'rdp' ? rdpModeFor(props.profile.options) : 'dynamic';
       xdmcpMode.value = next === 'xdmcp' && initialProtocol() === 'xdmcp' ? xdmcpModeFor(props.profile.options) : 'resizable';
       rdpPreset.value = presetFor(next === 'rdp' && initialProtocol() === 'rdp' ? props.profile.options : {});
@@ -164,8 +174,8 @@ export const RemoteProfileForm = defineComponent({
     const handleSelectProtocol = (next: ConnectionCreateType) => {
       if (service.state.saving) return;
       if (next === 'ssh') {
-        if (props.profile.id || !otherConnectionsEnabled()) return;
-        const captured = captureRemoteCreateDraft(draft.value, protocol.value, props.defaultGroup, formElement);
+        if (props.profile.id || !otherConnectionsEnabled() || !props.servicePort.unlocked(props.scope.tr('connections:list.new_connection_context'))) return;
+        const captured = captureRemoteCreateDraft(draft.value, protocol.value, props.defaultGroup, formElement, { clearFtpDefaultUsername: ftpDefaultUsername });
         props.onSwitchToSsh?.(captured);
         return;
       }

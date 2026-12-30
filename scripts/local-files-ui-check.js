@@ -525,6 +525,28 @@ async function main() {
   model.selectLocalFileEntry({shiftKey:false, ctrlKey:true, metaKey:false}, pageOneEntries[1].path, "local-main");
   await sandbox.window.termaLocalFileRuntime.files.load("local-main", {path:runtime.path, page:2, continuous:true});
   assert.deepEqual([...runtime.selected], [pageOneEntries[0].path, pageOneEntries[1].path], "连续滚动加载下一页时必须保留离屏选中");
+  model.selectLocalFileEntry({shiftKey:false, ctrlKey:true, metaKey:false}, pageTwoEntry.path, "local-main");
+  assert.deepEqual([...runtime.selected], [pageOneEntries[0].path, pageOneEntries[1].path, pageTwoEntry.path], "跨页多选必须同时保留第 1 页和第 2 页选中");
+  await sandbox.window.termaLocalFileRuntime.files.load("local-main", {path:runtime.path, page:2, refresh:true});
+  assert.deepEqual([...runtime.selected], [pageOneEntries[0].path, pageOneEntries[1].path, pageTwoEntry.path], "原生多页刷新第 2 页不得误删第 1 页有效选中");
+  const pageTwoOnlyMissing = async url => {
+    const reqPage = Number(new URL(url, "http://localhost").searchParams.get("page") || 1);
+    return {
+      kind:"directory",
+      path:runtime.path,
+      display_path:runtime.path,
+      parent:"C:\\",
+      parent_kind:"directory",
+      entries:reqPage === 2 ? [] : pageOneEntries,
+      page:reqPage,
+      page_size:50,
+      total:100,
+      total_pages:2
+    };
+  };
+  sandbox.api = pageTwoOnlyMissing;
+  await sandbox.window.termaLocalFileRuntime.files.load("local-main", {path:runtime.path, page:2, refresh:true});
+  assert.deepEqual([...runtime.selected], [pageOneEntries[0].path, pageOneEntries[1].path], "原生多页刷新第 2 页时仅裁剪第 2 页已消失项，保留第 1 页选中");
   sandbox.api = async () => ({
     kind:"directory",
     path:runtime.path,

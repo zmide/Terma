@@ -579,6 +579,8 @@ async function runConnectionsUiScenario(browser) {
       await click('.connection-type-switcher [data-connection-type="rdp"]');
       await delay(60);
       assert.equal(await execute(`document.documentElement.lang!=='en-US'||!/[\u3400-\u9fff]/.test(document.querySelector('#workspaceSubtitle')?.textContent||'')`),true,prefix+' default group subtitle stays localized after switching from SSH to RDP');
+      await execute(`if(activeTabKey==='remote-new-rdp')closeTabsByKey(['remote-new-rdp']);`);
+      await delay(60);
       await execute(`window.termaConnectionFormWorkspace.create('Fixture group');`);
       await delay(80);
       assert.equal(await execute(`document.querySelectorAll('.connection-type-switcher [data-connection-type]').length===7&&!document.querySelector('select#remote_protocol')`),true,prefix+' SSH creation shows 7 Tile UI connection type tiles without dropdown');

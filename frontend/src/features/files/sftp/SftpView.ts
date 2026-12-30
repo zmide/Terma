@@ -205,7 +205,7 @@ function paint(entry: Entry, part: SftpPart, state?: { kind: string; detail?: st
         if (current) {
           entry.selected.set(path, current);
           if (currentPagePaths.has(path)) entry.selectedPages.set(path, currentPage);
-        } else if (windowReset || completeList) {
+        } else if (completeList) {
           entry.selected.delete(path);
           entry.selectedPages.delete(path);
         } else {
